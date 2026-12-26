@@ -1,0 +1,7 @@
+/target
+/out
+.DS_Store
+
+# The example is initialised by tests, not shipped pre-initialised.
+examples/knowledge/assets/knowledge-semantic/
+out/

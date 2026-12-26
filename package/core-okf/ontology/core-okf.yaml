@@ -1,0 +1,167 @@
+# Semantic layer ontology v0 — the reviewed contract both engines serve.
+# Tools do not parse this file yet; it is the human/agent-reviewable source
+# of truth that rules/questions.dl and the oracle rules must agree with.
+schema: 6
+bundle: assets/knowledge
+# The shape this contract must project into: the union of sections its family
+# produces, not merely the ones it happens to carry today. The reader verifies
+# both halves — that the declaration is the ratified union for the family, and
+# that every declared section actually yields rows.
+projection: {family: core-okf, produces: [concept_types, relations]}
+
+concept_types:            # the nine seed types (GLOSSARY); grows consciously
+  - Decision
+  - Convention
+  - Lesson
+  - Preference
+  - Playbook
+  - Reference
+  - System
+  - Interface
+  - Process
+
+relations:
+  concept:      {arity: 5, columns: [id, type, title, status, trust_tier]}
+  conceptid:    {arity: 1, columns: [id]}          # 1-ary projection for joins and negation
+  edge:         {arity: 2, columns: [src, dst], note: "concept->concept only; Missing targets included on purpose (dangling catches them)"}
+  file_link:    {arity: 2, columns: [src, dst], note: "link to a non-concept file (asset, index, log); graph-relevant, never a knowledge edge"}
+  ancestry:     {arity: 2, columns: [id, ancestor_dir]}
+  tag:          {arity: 2, columns: [id, tag]}
+  supersede:    {arity: 2, columns: [src, dst], note: "resolved superseded_by; deprecated-status contract enforced by okf resolver"}
+  vocab:        {arity: 3, columns: [id, item, pattern_id], note: "enumeration items read by content patterns; pattern_id is the producing reader"}
+  leads:        {arity: 3, columns: [id, lead, pattern_id], note: "bold-span bullet leads capped at 5 words since v2 (evidence: sentence spans ran 6-8 words, entity leads maxed at 4); same traceability rule"}
+  govern:       {arity: 2, columns: [governing_id, governed_id], note: "owner-ratified explicit governance; author-declared x-mkp-governs path field(s), scalar or list, resolved through okf's resolver like superseded_by; one hop by construction, never closed transitively"}
+  limit:        {arity: 4, columns: [concept_id, actor, subject, max], note: "author-declared x-mkp-limits entries shaped '<actor>|<subject>|<max>'; actor and subject are free text (vocab precedent), max a positive integer. NOT a prose pattern — declarations are the only source, never inferred from text. Not transitive: one row per declaration, like govern."}
+  connection_roll: {arity: 5, columns: [concept_id, connection, result, column, target], note: "owner-directed 2026-12-21: the d6 lookup a connection carries; the returned cell is a content label and the label is the complete answer, so a target that resolves to nothing described elsewhere is not a defect. One row per (result, column) per connection."}
+  source_descriptor: {arity: 2, columns: [descriptor_id, asset_path],
+    emit: {kind: declaration, requires: x-mkp-rights, path_field: resource,
+           columns: {descriptor_id: concept-id, asset_path: resource}}, note: "the join rights inherit through: a descriptor concept at references/sources/<slug>.source.md whose resource: names the asset sitting beside it. Declaration-only like govern and limit, never prose-detected. NOT YET LOADED by sem-extract: neither `resource` nor `sources[].resource` reaches a fact file today (file_link carries markdown links alone, one row bundle-wide), so this family is declared ahead of its reader and no answer may claim it."}
+  source_rights:    {arity: 4, columns: [asset_path, rights, export_decision, basis],
+    emit: {kind: declaration, requires: x-mkp-rights, path_field: resource,
+           columns: {asset_path: resource, rights: x-mkp-rights, export_decision: x-mkp-export,
+                     basis: x-mkp-export-basis},
+           vocabulary: {x-mkp-rights: [proprietary-all-rights-reserved, undeclared],
+                        x-mkp-export: [permitted, withheld]}}, note: "x-mkp-rights and x-mkp-export read off the single descriptor naming that asset. Fail closed: an absent decision means withheld, never shareable. Values in use: proprietary-all-rights-reserved | undeclared for rights; permitted | withheld for export. Carries the same loading gap as source_descriptor."}
+  cite:         {arity: 2, columns: [src, dst],
+    emit: {kind: provenance, columns: {src: concept-id, dst: source-resource}},
+    note: "one row per sources[] entry the concept declares: the citation edge that carries derivation from a concept to its material. An in-bundle resource becomes a bundle-root-relative path so it joins to source_descriptor.asset_path; an external URL or scope descriptor stays verbatim, because dropping it would lose provenance rather than tidy it. Distinct from edge (concept-to-concept) and file_link (markdown links), which carry no provenance."}
+  stale_after:  {arity: 2, columns: [id, raw_declared_value], note: "verbatim declaration only; interpretation happens at question time against an injected clock"}
+
+excluded_from_relations:
+  - external links (loader excludes them)
+  - anchors
+
+policies:
+  clock: "time-sensitive questions take an injected --as-of; never wall-clock at runtime"
+  closure_depth: >
+    consumes is the full transitive closure; depth filtering is a question
+    template concern, not a rule concern. Bounded-depth variants wait until
+    governed-by needs them.
+  identity_pairs: >
+    Self-pairs under cycles (p reaches q reaches p) are legitimate
+    entailments of transitive reachability; templates may exclude them,
+    rules must not silently.
+  governance: >
+    Ratified option 2 (2026-12-21): a concept declares intent with a
+    `x-mkp-governs:` path field (reserved repo namespace per validator I203;
+    scalar or list); the plane resolves and records it, never guesses
+    from reachability. Unresolved declarations are counted loudly at
+    extraction. Bounded-depth hop arithmetic stays unnecessary for
+    governance unless a future question demands it on other relations.
+  content_patterns: >
+    Phase 2 readers run only as checked-in deterministic code; every row
+    carries its producing pattern id so facts stay attributable. Guard
+    thresholds are reviewed constants that will overfit something
+    eventually — precision is reviewed against real output, not assumed.
+    Tightening closed by audit, not assumption: leads-v2 caps bold spans at
+    5 words after the real-output distribution showed sentence-like spans at
+    6-8 words and every observed entity lead at <=4. An independent recount
+    confirmed the cap drops exactly the three sentence spans and nothing else.
+  declared_limits: >
+    Ratified with limits-v1 (2026-12-21): a concept declares actor permissions
+    with `x-mkp-limits` entries; sem-extract checks shape and the ratified
+    actor vocabulary at extraction time and REFUSES loudly (exit 2) on an
+    unratified actor, a non-integer or a zero max — a bad declaration never
+    reaches a fact file, and a vocabulary that cannot be violated would not be
+    a vocabulary. The prose-detection alternative was discovered, grilled and
+    rejected on receipts recorded beside the ratification: it matched
+    every true cap in the region but could not recover the subject, and its
+    guard was six constants fitted to five rows. Actor-less ceilings bind no
+    actor and are out of scope by ratification rather than by oversight.
+  emit_semantics: >
+    Ratified 2026-12-22 with step 2 of configurable families: a relation carrying `emit:` is
+    produced by sem-extract from DECLARED frontmatter only. `kind: declaration` means one row per
+    concept that carries `requires:`; each column names its source — `concept-id` for the concept's
+    own id, the `path_field` for a bundle-relative asset path resolved through okf's resolver, or
+    another frontmatter key. Values under `vocabulary:` are ratified sets: anything outside them is
+    a refusal with exit 2, and a column the descriptor left blank is a refusal rather than a
+    substituted default, because a fail-closed relation that silently fills a hole is not
+    fail-closed. Families without `emit:` stay hand-written; migrating one is a decision, not a
+    sweep. The projection ignores `emit:` — it pins arity and columns, which are what answers depend
+    on — so this stanza changes production without moving the pinned surface.
+  rights_traversal: >
+    Ratified by owner 2026-12-22: the walk from withheld material to what may not leave
+    the repository has two rules and they are not symmetric. A citation edge is directed —
+    a concept inherits taint from whatever it was written from, never the reverse, so a
+    clean concept cited BY a tainted one stays clean. A markdown link is conservative —
+    linking toward tainted material inherits, because a link asserts acquaintance and the
+    alternative reading depends on prose nobody parsed. Rejected readings and their counts,
+    recorded rather than buried: ignoring links entirely bars 32 of 60 concepts; treating
+    every edge as bidirectional bars 48. The ratified rule bars 37. The numbers differ
+    because the traversal is policy, not because the facts are unclear.
+  citation_edges: >
+    Ratified 2026-12-22 as step 3: provenance is a fact like any other, so the walk from a concept
+    to its material is emitted rather than re-derived by whoever asks. This is what makes rights
+    inheritable inside the layer instead of only across markdown — a consumer joining cite.dst to
+    source_rights.asset_path reaches the terms of anything a concept was written from, and the
+    withheld-closure becomes a rule instead of a script. External resources stay in the rows as
+    written: a URL nobody could fetch is still a claim about where something came from.
+  declared_rights: >
+    Ratified with source descriptors (2026-12-22): an imported asset's terms are declared once on a
+    sibling descriptor concept and inherited by every concept that cites it through sources[], because
+    a term restated per citation is a term that drifts — thirty concepts cite one rulebook PDF in this
+    bundle. What the publisher permits and what this repo may redistribute stay separate keys: the
+    owner's packaging decision is not inference from a copyright line. Presence and values are guarded
+    at the gate (W127 uncovered asset, W128 rights without an export decision, W129 unratified value);
+    extraction guards nothing yet, so these declarations outrun their readers.
+  export_closure: >
+    Owner ruling 2026-12-22: withheld bars derivative prose alongside the bytes, so exportability is
+    backwards reachability from every withheld asset across sources[] and links, not a property of one
+    file. Both ends of an edge taint because OKF links are untyped. The blast radius was measured
+    outside the engine — manual derivation, not engine-checked — at 33 of 60 concepts (55%), which is
+    the argument for putting the traversal in rules and a template rather than a per-concept flag.
+    Residual risk stands recorded: an uncited paraphrase is invisible to any graph walk, so a
+    normalised overlap scan against the asset's own extracted text is the standing audit, to be re-run
+    after any import or refinement over withheld material instead of trusted forever.
+  staleness: >
+    A concept is stale when now >= stale_after or the declared value does not
+    parse (okf spec semantics); extraction records declarations verbatim, the
+    health template applies the clock, so derivations stay timeless. The
+    template surfaces unparseable values as invalid-value rather than letting
+    them pass silently.
+  arity_lint: "negated atoms must target relations loaded at matching arity; sem-ask enforces over comment-stripped executable text only — commented-out atoms never evaluate, so flagging them would reject valid programs"
+  pinning: "rule/pattern revisions will be pinned by lockfile so derivations cite exact versions (open)"
+
+# Templates this contract can answer. Availability is a fact about the
+# ontology, not about the build: `sem help` lists only templates declared by
+# contracts present in the repo, and `sem ask` refuses one no contract declares
+# rather than answering empty — which would read as "not stated" when the truth
+# is "this repo does not ask that question". The binary owns the usage line,
+# the bindings and the drill-down; it owns none of the availability.
+templates:
+  - dependents
+  - direct-consumers
+  - governed-of
+  - governs
+  - links-of
+  - health
+  - rights-policies
+  - source-rights
+  - sources-under-policy
+
+# Content readers this contract ratifies. `sem-patterns` runs a reader only
+# where a contract declares it: emitting rows for a prose shape nobody ratified
+# is the extractor making claims, which is what this layer exists to prevent.
+patterns:
+  - vocab-v1
+  - leads-v2

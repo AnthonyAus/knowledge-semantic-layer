@@ -1,0 +1,24 @@
+# Shared semantic package — core-okf. Single home for the generic OKF ontology
+# and the rule program that reads it. These bytes are compiled into `sem` and
+# pinned below; a consumer initialises from them rather than restating them,
+# and `sem package --check` refuses when a byte stops matching its record.
+schema: 0
+name: core-okf
+description: "Generic OKF structure ontology plus the deductive rule program over its relations. Domain contracts are not part of this package; they belong to the repo that ratifies them."
+files:
+  ontology/core-okf.yaml: 661e42a3738fe0d7e7beed41a1cc737c55a942a2eb31d35714a2b57840b855ea
+  rules/questions.dl: f2d924639dcea25ffdade4cbe7669442c8bc4df81ed321b331541eda0cbfed80
+# No mounts. A consumer does not link into this package; it runs `sem init`,
+# which writes the files embedded in the binary into the consumer's own tree and
+# records digests there. One home for the contract, zero cross-repo links.
+history:
+  - at: 2026-12-22
+    note: Split out of assets/knowledge-semantic so more than one knowledge repo can pin one home instead of restating the contract. Owner-directed.
+  - at: 2026-12-26
+    note: Published as a standalone package. Mounts removed — consumers initialise instead of linking — and the files are compiled into `sem`, so an installed binary can write its own baseline.
+  - at: 2026-12-26
+    note: core-okf declares its own `templates:` list, so template availability is discovered from the ontology instead of hardcoded in the binary.
+  - at: 2026-12-26
+    note: core-okf declares the content readers it ratifies (`patterns:`), so readers are gated by the ontology the same way templates are.
+  - at: 2026-12-26
+    note: core-okf declares the content readers it ratifies (`patterns:`), and the pattern readers read that declaration instead of running unconditionally.

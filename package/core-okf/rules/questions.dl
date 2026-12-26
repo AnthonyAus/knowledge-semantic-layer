@@ -1,0 +1,13 @@
+% Semantic layer question programs — datafox dialect (shipped runtime).
+% Semantic contract shared with rules/oracle.nemo.rls; parity runs catch drift.
+% Source of truth for meanings: ../ontology/ontology.yaml.
+
+% consumes: A's link reaches B, transitively, forward along edges.
+consumes(A, B) :- edge(A, B).
+consumes(A, C) :- consumes(A, B), edge(B, C).
+
+% dangling: an edge whose target is not a concept (forward-links included).
+dangling(Src, Dst) :- edge(Src, Dst), !conceptid(Dst).
+
+% cycle: a supersession 2-cycle.
+cycle(A, B) :- supersede(A, B), supersede(B, A).

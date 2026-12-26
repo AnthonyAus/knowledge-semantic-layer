@@ -1,0 +1,18 @@
+knowledge-semantic-layer
+Copyright 2026 Anthony Pfrunder
+
+This repository implements the Open Knowledge Format (OKF) and depends on its
+reference implementation.
+
+  okf — The Open Knowledge Format, v0.3
+  Copyright Walter van der Giessen
+  https://github.com/W4G1/okf
+  Licensed under the Apache License, Version 2.0
+
+The core-okf baseline package that ships in `package/core-okf/` — the ontology
+contract and the Datalog rule program — is written against that format and is
+distributed under this repository's MIT license. The format it implements, and
+the tool that reads and validates it, remain the work of their author.
+
+Neither the names nor the trademarks of any third party are endorsed by this
+product.

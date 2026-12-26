@@ -1,0 +1,40 @@
+[package]
+name = "sem"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT"
+description = "Deterministic semantic reasoning over an OKF knowledge bundle: typed facts plus Datalog rules, answered by entailment rather than ranked search."
+repository = "https://github.com/AnthonyAus/knowledge-semantic-layer"
+readme = "README.md"
+keywords = ["knowledge", "ontology", "datalog", "markdown", "semantic"]
+categories = ["command-line-utilities"]
+
+# Four binaries, one package: `sem` is the front door and shells out to the
+# other three beside it, so they must install together. Splitting them into
+# separate crates would make `cargo install -p sem` ship a launcher with
+# nothing to launch.
+[[bin]]
+name = "sem"
+path = "src/bin/sem.rs"
+
+[[bin]]
+name = "sem-extract"
+path = "src/bin/sem-extract.rs"
+
+[[bin]]
+name = "sem-ask"
+path = "src/bin/sem-ask.rs"
+
+[[bin]]
+name = "sem-patterns"
+path = "src/bin/sem-patterns.rs"
+
+[dependencies]
+okf = "0.3"
+datafox = "0.9"
+serde_norway = "0.9"
+sha2 = "0.10"
+
+[profile.release]
+strip = true
