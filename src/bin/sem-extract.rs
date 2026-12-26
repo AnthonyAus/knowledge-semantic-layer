@@ -36,34 +36,29 @@ fn exe_dir() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("."))
 }
 
-/// Walk upward looking for the bundle marker, the same rule `sem` uses, so a
-/// binary invoked by absolute path still finds single-source contracts.
-fn repo_root() -> std::path::PathBuf {
-    // Canonicalise first: Path::parent strips components lexically, so an
-    // unnormalised "../.." would walk down instead of up and never reach root.
-    let joined = exe_dir().join("../..");
+/// Walk upward from `start` looking for the bundle marker. Canonicalising
+/// first matters: `Path::parent` strips components lexically, so an
+/// unnormalised "../.." walks down instead of up and never reaches the root.
+fn repo_root_near(start: &std::path::Path) -> Option<std::path::PathBuf> {
+    let joined = start.join("../..");
     let mut cand = joined.canonicalize().unwrap_or(joined);
     for _ in 0..8 {
         if cand.join("assets/knowledge/index.md").exists() {
-            return cand;
+            return Some(cand);
         }
         match cand.parent() {
             Some(pp) => cand = pp.to_path_buf(),
             None => break,
         }
     }
-    eprintln!(
-        "REFUSED: repo root not found above {} — assets/knowledge/index.md is missing",
-        exe_dir().display()
-    );
-    std::process::exit(2);
+    None
 }
 
 /// Where the declarative artifacts live. The environment answers first, so a
 /// binary installed on PATH reads the repo the caller pointed it at rather
 /// than the directory tree it happens to sit in; the walk upward from this
 /// executable stays as the in-repo default.
-fn artifacts_dir() -> std::path::PathBuf {
+fn artifacts_dir(bundle: &std::path::Path) -> std::path::PathBuf {
     for (var, nested) in [("SEM_ARTIFACTS_DIR", false), ("SEM_KNOWLEDGE_REPO", true)] {
         if let Ok(v) = std::env::var(var) {
             let v = v.trim();
@@ -72,7 +67,24 @@ fn artifacts_dir() -> std::path::PathBuf {
             return if nested { p.join("assets/knowledge-semantic") } else { p };
         }
     }
-    repo_root().join("assets/knowledge-semantic")
+    // The bundle the caller named is the strongest statement of which repo
+    // they mean, so it is asked before anything about where this binary or
+    // this shell happens to be. An installed `sem-extract` used to walk up
+    // from its own executable alone and refuse every repo on the machine:
+    // there is no knowledge bundle three directories above ~/.cargo/bin.
+    if let Some(root) = repo_root_near(bundle) {
+        return root.join("assets/knowledge-semantic");
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        if let Some(root) = repo_root_near(&cwd) {
+            return root.join("assets/knowledge-semantic");
+        }
+    }
+    eprintln!(
+        "REFUSED: no knowledge repo found — neither '{}' nor the working directory nor {} has assets/knowledge/index.md above it.\n  Point the tool at one: export SEM_KNOWLEDGE_REPO=/path/to/repo",
+        bundle.display(), exe_dir().display()
+    );
+    std::process::exit(2);
 }
 
 /// Parse a pinned contract once. Every reader below works from this document,
@@ -351,7 +363,7 @@ fn main() {
     // Which frontmatter key carries declarations, which actors are ratified,
     // and which relations are produced at all: contract data pinned in
     // rules.lock, so an unreviewed edit there shows before any row moves.
-    let artifacts = artifacts_dir().join("ontology");
+    let artifacts = artifacts_dir(std::path::Path::new(&args[1])).join("ontology");
     // A domain family is optional in exactly one sense: a repo that never
     // declared the contract simply does not produce the family. A repo that
     // declared it and misnamed a key still refuses — the file's absence is

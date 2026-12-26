@@ -130,6 +130,24 @@ fi
 awk '!/^  wish:/ && !/contract: wish\.yaml/' "$TMP/repo/assets/knowledge-semantic/ontology/index.yaml" > "$TMP/idx.clean" && mv "$TMP/idx.clean" "$TMP/repo/assets/knowledge-semantic/ontology/index.yaml"
 rm -f "$TMP/repo/assets/knowledge-semantic/ontology/wish.yaml"
 
+echo "installed shape"
+# Every check above runs from inside this checkout with SEM_KNOWLEDGE_REPO
+# exported. That is the shape a developer has and a stranger does not: a binary
+# installed on PATH has no knowledge bundle three directories above it, and a
+# caller's working directory is not necessarily the repo either. These checks
+# copy the binaries out, stand somewhere else, and clear the environment.
+mkdir -p "$TMP/bin" "$TMP/elsewhere"
+for b in sem sem-ask sem-extract sem-patterns; do cp "$BIN/$b" "$TMP/bin/$b"; done
+cp -r "$ROOT/examples/knowledge/assets" "$TMP/elsewhere/"
+run_outside() { ( cd "$TMP" && env -u SEM_KNOWLEDGE_REPO -u SEM_ARTIFACTS_DIR "$@" ); }
+run_outside "$TMP/bin/sem" init "$TMP/elsewhere" >/dev/null 2>&1 \
+    && ok "an installed binary initialises a repo it is not standing in" || bad "init failed outside the checkout"
+run_outside "$TMP/bin/sem-extract" "$TMP/elsewhere/assets/knowledge" "$TMP/elsewhere/out/facts" >/dev/null 2>&1 \
+    && ok "an installed binary extracts the bundle it was named" || bad "extract refused the repo it was pointed at"
+[ -n "$(ls "$TMP/elsewhere/out/facts" 2>/dev/null)" ] && ok "that extraction produced files" || bad "the extraction produced nothing"
+run_outside "$TMP/bin/sem-patterns" "$TMP/elsewhere/assets/knowledge" "$TMP/elsewhere/out/pf" >/dev/null 2>&1 \
+    && ok "an installed binary reads patterns by the bundle it was named" || bad "patterns refused the repo it was pointed at"
+
 
 echo
 [ "$fails" = 0 ] && echo "SMOKE: all checks passed" || echo "SMOKE: $fails check(s) failed"

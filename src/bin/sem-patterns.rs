@@ -237,7 +237,7 @@ fn escape_text(t: &str) -> String {
 /// Where the declarative artifacts live. The environment answers first, so an
 /// installed binary reads the repo the caller pointed it at; the walk upward
 /// stays as the in-repo default.
-fn artifacts_dir() -> PathBuf {
+fn artifacts_dir(bundle: &Path) -> PathBuf {
     for (var, nested) in [("SEM_ARTIFACTS_DIR", false), ("SEM_KNOWLEDGE_REPO", true)] {
         if let Ok(v) = std::env::var(var) {
             let v = v.trim();
@@ -246,6 +246,11 @@ fn artifacts_dir() -> PathBuf {
                 return if nested { p.join("assets/knowledge-semantic") } else { p };
             }
         }
+    }
+    // The bundle the caller named says which repo they mean; the binary's
+    // own location says nothing about it.
+    if let Some(root) = repo_root_near(bundle) {
+        return root.join("assets/knowledge-semantic");
     }
     let mut cand = exe_dir().join("../..");
     cand = cand.canonicalize().unwrap_or(cand);
@@ -274,6 +279,22 @@ fn artifacts_dir() -> PathBuf {
         "REFUSED: no ontology found — content readers are ratified knowledge, not free-running\n       prose scraping. Point at a repo with SEM_ARTIFACTS_DIR or SEM_KNOWLEDGE_REPO,\n       or run `sem init` in one."
     );
     std::process::exit(2)
+}
+
+/// Walk upward from `start` looking for the bundle marker.
+fn repo_root_near(start: &Path) -> Option<PathBuf> {
+    let joined = start.join("../..");
+    let mut cand = joined.canonicalize().unwrap_or(joined);
+    for _ in 0..8 {
+        if cand.join("assets/knowledge/index.md").exists() {
+            return Some(cand);
+        }
+        match cand.parent() {
+            Some(pp) => cand = pp.to_path_buf(),
+            None => break,
+        }
+    }
+    None
 }
 
 fn exe_dir() -> PathBuf {
@@ -376,7 +397,7 @@ fn main() {
         eprintln!("REFUSED: '{}' is not a bundle directory — nothing to read", bundle_dir.display());
         std::process::exit(2);
     }
-    let root = artifacts_dir();
+    let root = artifacts_dir(bundle_dir);
     let ratified = ratified_patterns(&root);
     // The other half of the gate. Templates refuse when a contract names one
     // this build cannot serve; a pattern id named by a contract and read by no

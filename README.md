@@ -51,14 +51,18 @@ against.
 
 ### How it finds the ontology
 
-Three rules, tried in order. The first two exist because an installed binary
-has no repository above it.
+Four rules, tried in order. The last two exist because an installed binary has
+no repository above it, and the caller's working directory is not necessarily
+the repo either.
 
 1. `SEM_ARTIFACTS_DIR` — a directory holding `ontology/` and `rules/`.
 2. `SEM_KNOWLEDGE_REPO` — a knowledge repo; its artifacts sit at
    `<dir>/assets/knowledge-semantic`.
-3. A walk upward from the executable, then from the working directory, for a
-   repo carrying `assets/knowledge/index.md`.
+3. A walk upward from the bundle directory you named on the command line, for a
+   repo carrying `assets/knowledge/index.md`. The path you asked to read is the
+   strongest statement of which repo you mean.
+4. The same walk from the executable, then from the working directory — the
+   in-repo default, for a checkout where the binaries live in `target/debug`.
 
 Nothing found is a refusal that names the variables, not a panic and not an
 empty answer.
