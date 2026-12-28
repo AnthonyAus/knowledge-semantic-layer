@@ -70,3 +70,26 @@ queries:
 - A declaration whose shape contradicts itself refuses by name — unknown binding kind,
   `matches` naming something that is not a column, projection onto nothing. Silence about a
   malformed declaration would be the same failure mode as silence about missing facts.
+
+### Handing a question to code
+
+`backing: predicate` says an answer is a query. `backing: reader` says a build answers it
+with code, and `reader:` names which one — the versioned id, so a contract can ask for the
+reader it means rather than whichever one happens to be installed:
+
+```yaml
+  health:
+    backing: reader
+    reader: stale-after-v1
+    summary: "stale on or after an injected clock"
+    bindings:
+      as-of: {kind: clock, type: RFC3339}
+```
+
+Two things follow from the contract owning this, rather than the binary. A question asked
+without a binding the declaration marks required refuses there, so a half-asked question
+fails the same way whichever path answers it. And a reader this build does not carry
+refuses *by name* — "backed by reader 'nowhere-v1', which this build does not implement" —
+because calling it an unknown question would be false: the question is declared, the code is
+absent. That is the difference between a repo that has not declared something and one that
+declared something nobody has built.

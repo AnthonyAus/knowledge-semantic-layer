@@ -296,6 +296,38 @@ fn fact_rows(dir: &Path, name: &str) -> Vec<[String; 2]> {
 /// A required binding: absent means the question was not fully asked, which is
 /// a refusal rather than an empty answer. "Not stated" and "not asked" are
 /// different failures and only one of them deserves an empty result.
+/// The reader a declaration names, or nothing when none does. The name a question is
+/// asked by and the thing that answers it are allowed to differ, because a contract may
+/// prefer to call a question what it finds out rather than what reads it.
+fn declared_reader(root: &Path, name: &str) -> Option<String> {
+    let (_file, decl) = declaration_for(root, name)?;
+    decl.as_mapping()?
+        .get(serde_norway::Value::String("reader".into()))
+        .and_then(|v| v.as_str()).map(str::to_string)
+}
+
+/// What a declaration asks for before a reader runs. A narrowing binding is the one
+/// thing that may be absent, because absence narrows rather than hides an answer; the
+/// rest must be present, since a question asked without them is a refusal, not a blank.
+fn declared_required_bindings(root: &Path, name: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let Some((_file, decl)) = declaration_for(root, name) else { return out };
+    let Some(bmap) = decl.as_mapping()
+        .and_then(|m| m.get(serde_norway::Value::String("bindings".into())))
+        .and_then(|v| v.as_mapping())
+    else { return out };
+    for (k, v) in bmap {
+        let Some(bname) = k.as_str() else { continue };
+        let kind = v.as_mapping()
+            .and_then(|m| m.get(serde_norway::Value::String("kind".into())))
+            .and_then(|v| v.as_str()).unwrap_or("required");
+        if kind != "narrowing" {
+            out.push(bname.to_string());
+        }
+    }
+    out
+}
+
 fn binding(b: &std::collections::BTreeMap<String, String>, name: &str) -> String {
     match b.get(name) {
         Some(v) => v.clone(),
@@ -443,8 +475,39 @@ where
     let Some(map) = decl.as_mapping() else { return false };
     let field = |k: &str| map.get(serde_norway::Value::String(k.into())).cloned();
     let text = |k: &str| field(k).and_then(|v| v.as_str().map(str::to_string));
-    if text("backing").as_deref() != Some("predicate") {
+    // A question a contract backs with a reader is answered by code this binary
+    // implements, but the contract still owns what it accepts: the bindings are checked
+    // here, so a half-asked question fails the same way whichever path answers it, and a
+    // reader nobody implements refuses by name rather than as an unknown question.
+    let backing = text("backing").unwrap_or_default();
+    if backing == "reader" {
+        let reader = match text("reader") {
+            Some(r) => r,
+            None => {
+                eprintln!("REFUSED: '{name}' declares backing reader but no `reader` naming what backs it");
+                std::process::exit(2);
+            }
+        };
+        // A contract may name its reader after what it finds out rather than after the
+        // code that reads it, so the question's own name counts as implemented too; what
+        // is refused is a reader nobody here has, named however it is spelled.
+        if !CODE_DRIVERS.contains(&reader.as_str()) && !CODE_DRIVERS.contains(&name) {
+            eprintln!(
+                "REFUSED: '{name}' is backed by reader '{reader}', which this build does not implement — implemented here: {}",
+                CODE_DRIVERS.join(", ")
+            );
+            std::process::exit(2);
+        }
+        for required in declared_required_bindings(&root, name) {
+            let _ = binding(binds, &required);
+        }
         return false;
+    }
+    if backing != "predicate" {
+        eprintln!(
+            "REFUSED: '{name}' declares backing '{backing}', which is neither predicate nor reader"
+        );
+        std::process::exit(2);
     }
     let from = match text("from") {
         Some(f) => f,
@@ -840,15 +903,26 @@ fn main() {
             // Availability was settled above: anything a contract declares is answered
             // from its declaration. What is left is the code this binary implements
             // itself, which runs only where a contract has claimed the name.
-            if !CODE_DRIVERS.contains(&name) {
+            // Which reader answers, which is not always the name asked: a contract may
+            // name a question after what it answers rather than after the code that
+            // reads for it, and the declaration is where that choice is written down.
+            let declared_id = declared_reader(&artifacts_root(None), name);
+            let reader = match (&declared_id, name) {
+                (Some(id), _) if CODE_DRIVERS.contains(&id.as_str()) => id.clone(),
+                (_, asked) => asked.to_string(),
+            };
+            if !CODE_DRIVERS.contains(&reader.as_str()) {
                 eprintln!("unknown template '{name}' (have: {})", CODE_DRIVERS.join(", "));
                 std::process::exit(2);
             }
             // The one binding every code-backed question here narrows on.
             let target = optional_binding(&q_binds, "target");
-            let required = required_binding(name);
+            let required = {
+                let stated = declared_required_bindings(&artifacts_root(None), name);
+                if stated.is_empty() { required_binding(&reader).map(str::to_string) } else { stated.into_iter().next() }
+            };
             match required {
-                Some(binding_name) => { let _ = binding(&q_binds, binding_name); }
+                Some(binding_name) => { let _ = binding(&q_binds, &binding_name); }
                 None if !q_binds.is_empty() => {
                     eprintln!("template '{name}' takes no bindings — it answers about the collection as a whole");
                     std::process::exit(2);
@@ -856,7 +930,7 @@ fn main() {
                 None => {}
             }
             let mut out: BTreeSet<String> = BTreeSet::new();
-            match name {
+            match reader.as_str() {
                 "health" => {
                     let as_of_src = binding(&q_binds, "as-of");
                     let as_of = okf::date::DateTime::parse_rfc3339(&as_of_src).unwrap_or_else(|| {

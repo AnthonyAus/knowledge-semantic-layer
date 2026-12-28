@@ -278,6 +278,29 @@ if [ "$DERIVED" != "0" ] && ! printf '%s' "$ASKED" | grep -q "concepts/store"; t
 else
     bad "self-reach handling: derived=$DERIVED asked=[$ASKED]"
 fi
+# ------------------------------------------------ a reader nobody has, named as such
+# A contract may hand a question to code, which means it can also ask for code this
+# build does not carry. That refuses by name: calling it an unknown question would be a
+# lie, since the question is declared and available here.
+GHOST="$TMP/ghost"; cp -R "$ROOT/tests/fixtures/repo" "$GHOST"
+"$BIN/sem" init "$GHOST" >/dev/null 2>&1
+python3 -c "
+path = '$GHOST/assets/knowledge-semantic/ontology/core-okf.yaml'
+text = open(path).read()
+added = '  ghost-of-nowhere:\n    backing: reader\n    reader: nowhere-v1\n    summary: \"declared against a reader this build does not carry\"\n'
+marker = '\nqueries:\n'
+assert marker in text, 'installed contract has no queries stanza to extend'
+open(path, 'w').write(text.replace(marker, marker + added, 1))
+"
+GHOSTOUT=$( { SEM_ARTIFACTS_DIR="$GHOST/assets/knowledge-semantic" \
+    SEM_KNOWLEDGE_REPO="$GHOST" "$BIN/sem" ask ghost-of-nowhere --facts "$TMP/facts"; } 2>&1 >/dev/null )
+GRC=$?
+if [ $GRC -eq 2 ] && printf '%s' "$GHOSTOUT" | grep -q "nowhere-v1" && printf '%s' "$GHOSTOUT" | grep -q "does not implement"; then
+    ok "a reader this build lacks refuses by name rather than as an unknown question"
+else
+    bad "an unimplemented reader answered with rc=$GRC: $GHOSTOUT"
+fi
+
 # ---------------------------------------------- a caller's mistake, named not raised
 # Bad arguments are the caller's doing and every other refusal leaves the same way:
 # stderr, exit 2, nothing on stdout, and no traceback anyone has to triage.
