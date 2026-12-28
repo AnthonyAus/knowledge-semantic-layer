@@ -306,13 +306,26 @@ fn resolve_material(
     bundle_root: &std::path::Path,
     concept_id: &okf::ConceptId,
     raw: &str,
+    unreachable: &mut Vec<String>,
 ) -> String {
     match bundle.resolve_path(concept_id, raw) {
         okf::PathResolution::Found(target) | okf::PathResolution::Fallback(target) => {
             let canon = target.canonicalize().unwrap_or_else(|_| target.clone());
             canon.strip_prefix(bundle_root).unwrap_or(canon.as_path()).to_string_lossy().to_string()
         }
-        _ => raw.to_string(),
+        // Kept exactly as written, because provenance is never truncated — but a
+        // target that names nothing inside the bundle cannot join to anything, so
+        // every count built on it reads zero while looking like a real answer. Say
+        // so. A citation pointing at a document this bundle does not carry is a
+        // fact about the citation, not a failure to extract it.
+        _ => {
+            // A link with a scheme names something outside any bundle on purpose and
+            // needs no warning; one without a scheme was meant to name a file here.
+            if !raw.contains("://") {
+                unreachable.push(format!("{}: '{}'", sid(concept_id), raw));
+            }
+            raw.to_string()
+        }
     }
 }
 
@@ -375,6 +388,11 @@ fn main() {
         None => DeclaredFamily { key: String::new(), actors: vec![], declared: false },
     };
     let specs = emit_specs(&contract_doc(&artifacts.join("core-okf.yaml")));
+    // Citations whose target names nothing inside this bundle. Collected rather than
+    // dropped, and reported beside the summary below: kept verbatim means unjoinable
+    // means every count over them reads zero while looking like a real answer.
+    let mut unreachable: Vec<String> = vec![];
+
     let mut emitted: std::collections::HashMap<String, BTreeSet<String>> =
         specs.iter().map(|sp| (sp.family.clone(), BTreeSet::new())).collect();
     let provenance_indices: Vec<usize> = specs
@@ -530,7 +548,7 @@ fn main() {
                         if src == "concept-id" {
                             cid.clone()
                         } else {
-                            resolve_material(&bundle, &bundle_root, &c.id, &raw)
+                            resolve_material(&bundle, &bundle_root, &c.id, &raw, &mut unreachable)
                         }
                     })
                     .collect::<Vec<String>>();
@@ -601,6 +619,18 @@ fn main() {
         "extracted: {} concepts, {} edges, {} ancestry, {} tags, {} supersessions, {} file links (kept out of edge), {} stale_after declarations, {} governs, {} limits, {} configured-family rows",
         concept.len(), edge.len(), ancestry.len(), tag.len(), supersede.len(), file_link.len(), stale_after.len(), govern.len(), limit.len(), emitted_total
     );
+    if !unreachable.is_empty() {
+        eprintln!(
+            "NOTE: {} citation(s) name material this bundle does not carry, so they are kept as written and cannot join to any asset:",
+            unreachable.len()
+        );
+        for line in unreachable.iter().take(5) {
+            eprintln!("       {line}");
+        }
+        if unreachable.len() > 5 {
+            eprintln!("       … and {} more", unreachable.len() - 5);
+        }
+    }
     if govern_unresolved > 0 {
         eprintln!(
             "WARNING: {} governs declaration(s) resolved to nothing usable — path fields must name full filenames of concepts",

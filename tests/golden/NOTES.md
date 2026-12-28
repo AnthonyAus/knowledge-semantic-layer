@@ -100,3 +100,19 @@ row widths checked where four used to, the contract is parsed strictly before an
 answers, and every reference in the rule program is checked against what is declared.
 Those three are the loudness this change bought, so they are the price rather than a
 regression to be chased. No change was opened for lazy derivation.
+
+## Quirk two, resolved rather than ruled on
+
+The second oddity above — `rights-policies` reporting zero citers — turned out not to
+need a ruling at all. The fixture's own concept pages cited `../../materials/vendor-guide.txt`,
+which from `concepts/` points two levels *above* the bundle, so those citations resolved
+to nothing and were kept exactly as written: correct provenance behaviour, unjoinable by
+construction. The descriptor's copy of the same path was right, because from
+`references/sources/` two levels up does land inside the bundle, which is why the mismatch
+looked systematic when it was local.
+
+Correcting the fixture's links moved exactly one recorded answer, toward the truth:
+`1 asset(s)  2 concept(s) cite it`. Nothing in the tools changed to produce it. And since
+a citation that names nothing should never again look like a real zero, extraction now
+reports the ones it cannot place inside the bundle, beside its summary. Links carrying a
+scheme are citations to material outside any bundle by design and are not reported.

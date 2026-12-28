@@ -237,6 +237,30 @@ run_outside "$TMP/bin/sem-patterns" "$TMP/elsewhere/assets/knowledge" "$TMP/else
     && ok "an installed binary reads patterns by the bundle it was named" || bad "patterns refused the repo it was pointed at"
 
 
+# ------------------------------------------- citations that name nothing here
+# A citation kept verbatim cannot join to an asset, so every count built on it reads
+# zero while looking like a real answer. Broken targets are named; links with a scheme
+# are citations to things outside any bundle and are left alone.
+BROKEN="$TMP/broken-links"; cp -R "$ROOT/tests/fixtures/repo" "$BROKEN"
+python3 -c "
+import sys
+path = '$BROKEN/assets/knowledge/concepts/store.md'
+text = open(path).read()
+open(path, 'w').write(text.replace('  - {resource: ../materials/vendor-guide.txt}',
+                                   '  - {resource: ../materials/vendor-guide.txt}\n  - {resource: ../nowhere/absent-guide.txt}', 1))
+"
+"$BIN/sem" extract "$BROKEN/assets/knowledge" "$TMP/facts-broken" >/dev/null 2>"$TMP/broken.err"
+if grep -q "cannot join to any asset" "$TMP/broken.err" && grep -q "absent-guide.txt" "$TMP/broken.err"; then
+    ok "a citation naming nothing in the bundle is reported"
+else
+    bad "an unjoinable citation passed silently"
+fi
+if "$BIN/sem" extract "$ROOT/tests/fixtures/repo/assets/knowledge" "$TMP/facts-clean" 2>&1 >/dev/null | grep -q "cannot join to any asset"; then
+    bad "an external link was reported as though it were broken"
+else
+    ok "a link to something outside any bundle needs no warning"
+fi
+
 # ------------------------------------------------------- the docs are executable
 # The quickstart in README.md is a sequence of real commands, so run it as written
 # against the shipped example rather than trusting that it still describes reality.
