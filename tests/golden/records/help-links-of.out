@@ -1,0 +1,11 @@
+question 'links-of'
+declared by: core-okf.yaml
+  bindings    target=<concept-id>
+  summary     knowledge edges and file links, tagged
+  answer      predicate 'links_of', declared beside the rest of it
+
+This page names where the meaning lives rather than restating it, so a contract
+stays the only place an answer can be changed. Read queries.links-of in
+<tmp>/repo/assets/knowledge-semantic/ontology/core-okf.yaml; `sem groups` lists what this repo carries, and
+skill/ontology-authoring.md explains those fields. Where a contract has not ratified
+what a question needs, the refusal says which part is missing — never a guess here.

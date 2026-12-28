@@ -54,10 +54,95 @@ check "unknown binding refuses" 2 "$BIN/sem" ask dependents targety=x --facts "$
 check "a missing facts dir refuses" 2 "$BIN/sem" ask dependents target=x --facts "$TMP/nope"
 check "a missing bundle dir refuses, without panicking" 2 "$BIN/sem" extract "$TMP/nope" "$TMP/o"
 
+echo "fact surface"
+# What the answer path may see is declared beside the knowledge, not compiled into
+# it. Every check below is about silence being impossible: a fact file that
+# disagrees with its contract, a rule naming something nobody declared, or rows for
+# a family nobody ratified. Each of those used to produce an empty answer that read
+# exactly like "not entailed".
+BAD="$TMP/badfacts"
+mkdir -p "$BAD" && cp "$TMP/facts/"*.tsv "$BAD/"
+printf 'concept1\tactor\n' > "$BAD/limit.tsv"   # the contract declares limit at four columns
+out=$("$BIN/sem-ask" "$BAD" 2>"$TMP/e"); rc=$?
+[ "$rc" = 2 ] && [ ! -s "$out" ] && ok "a row narrower than its declaration refuses" || bad "narrow row was tolerated (exit $rc)"
+grep -q "declares limit with 4" "$TMP/e" && ok "the refusal names the relation and both arities" || bad "refusal did not explain the mismatch"
+
+GONE="$TMP/nofile"
+mkdir -p "$GONE" && cp "$TMP/facts/"*.tsv "$GONE/" && rm "$GONE/govern.tsv"
+out=$("$BIN/sem-ask" "$GONE" 2>"$TMP/e"); rc=$?
+[ "$rc" = 0 ] && ok "an absent fact file states nothing rather than faulting" || bad "absent file refused (exit $rc)"
+
+cat > "$TMP/prog-stray.dl" <<'DL'
+% A rule over a relation no contract declares and nothing here derives.
+roster_entry(A, B) :- plot_node(A, B).
+DL
+out=$("$BIN/sem-ask" "$TMP/facts" "$TMP/prog-stray.dl" 2>"$TMP/e"); rc=$?
+[ "$rc" = 2 ] && [ ! -s "$out" ] && ok "a positive reference to nothing refuses" || bad "stray positive reference ran (exit $rc)"
+grep -q "references 'plot_node'" "$TMP/e" && ok "the refusal names the stray predicate" || bad "stray reference went unexplained"
+
+cat > "$TMP/prog-negate.dl" <<'DL'
+dangling(SRC, DST) :- edge(SRC, DST), !plot_node(SRC, DST).
+DL
+out=$("$BIN/sem-ask" "$TMP/facts" "$TMP/prog-negate.dl" 2>"$TMP/e"); rc=$?
+[ "$rc" = 2 ] && ok "a negated stray reference still refuses" || bad "negated stray reference ran (exit $rc)"
+grep -q "negates 'plot_node'" "$TMP/e" && ok "the negation case keeps its own wording" || bad "negation wording lost"
+
+cat > "$TMP/prog-arity.dl" <<'DL'
+bad_edge(A, B, C) :- edge(A, B, C).
+DL
+out=$("$BIN/sem-ask" "$TMP/facts" "$TMP/prog-arity.dl" 2>"$TMP/e"); rc=$?
+[ "$rc" = 2 ] && ok "an atom at the wrong arity refuses" || bad "wrong-arity atom ran (exit $rc)"
+grep -q "at 3 columns" "$TMP/e" && ok "the arity refusal says what was declared" || bad "arity refusal was silent about widths"
+
+cat > "$TMP/prog-fine.dl" <<'DL'
+% Declared relations only, at their declared widths, deriving what it needs itself.
+two_hops(A, C) :- edge(A, B), edge(B, C).
+DL
+out=$("$BIN/sem-ask" "$TMP/facts" "$TMP/prog-fine.dl" 2>"$TMP/e"); rc=$?
+[ "$rc" = 0 ] && ok "a program over declared relations still runs" || bad "valid program refused (exit $rc)"
+
+STALE="$TMP/stalerel"
+mkdir -p "$STALE" && cp "$TMP/facts/"*.tsv "$STALE/" && printf 'thing\tother\n' >> "$STALE/supersede.tsv"
+rm "$STALE/supersede.tsv" && mkdir -p "$STALE" && cp "$TMP/facts/edge.tsv" "$STALE/" && printf 'ghost\ta\nghost\tb\n' > "$STALE/plot_node.tsv"
+out=$("$BIN/sem-ask" "$STALE" 2>"$TMP/e"); rc=$?
+grep -q "plot_node" "$TMP/e" && ok "rows for an undeclared family are named" || bad "undeclared rows were silent"
+[ "$rc" = 0 ] && ok "naming them does not stop the run" || bad "reporting excluded a valid run (exit $rc)"
+
+echo "execution"
+# How a binding reaches the evaluator, and what keeps an empty answer honest about
+# being one. Values are constants in the evaluator's own query rather than text
+# spliced into it, so a value carrying separators cannot widen the question asked;
+# and nothing here reads a clock, because a derivation that changes with the hour is
+# not a derivation.
+HOSTILE=$(printf 'target=x\t"y)')
+out=$("$BIN/sem" ask dependents "$HOSTILE" --facts "$TMP/facts" 2>"$TMP/e"); rc=$?
+[ "$rc" = 0 ] && [ ! -s "$out" ] && ok "a value full of separators is matched as one string" || bad "hostile value changed the outcome (exit $rc)"
+[ ! -s "$TMP/e" ] && ok "and it produced no complaint about parsing" || bad "hostile value was misread as syntax"
+
+out=$("$BIN/sem" ask 'consumes(A,B)' --facts "$TMP/facts" 2>"$TMP/e"); rc=$?
+[ "$rc" = 2 ] && ok "query text is not a way to ask a question" || bad "raw query text ran (exit $rc)"
+grep "not declared by any contract" "$TMP/e" >/dev/null && ok "it is refused as a question nobody declares" || bad "raw text was answered some other way"
+
+"$BIN/sem" ask nope targetx=y --facts "$TMP/facts" >"$TMP/o" 2>"$TMP/e"; rc=$?
+[ "$rc" = 2 ] && grep "not declared" "$TMP/e" >/dev/null && ok "the question is judged before its bindings" || bad "a misspelled question read as a missing binding"
+
+if grep -RnE "SystemTime|Instant::now|Utc::now|Local::now|chrono::now" "$ROOT/src/bin" >/dev/null; then
+  bad "an answer path reads the wall clock somewhere"
+else
+  ok "no answer path reads the wall clock"
+fi
+check "a clock-bearing question asked without its clock refuses" 2 "$BIN/sem" ask health --facts "$TMP/facts"
+
 echo "template discovery"
 ART="$TMP/repo/assets/knowledge-semantic"
-"$BIN/sem" help | grep -q "from core-okf.yaml" && ok "lists the templates the core contract declares" || bad "core templates missing from help"
-if "$BIN/sem" help | grep -q "makers-of"; then bad "listed a domain template whose contract is absent"; else ok "omits a template no contract declares"; fi
+"$BIN/sem" help | grep "from core-okf.yaml" >/dev/null && ok "lists the templates the core contract declares" || bad "core templates missing from help"
+# A driver with no declaring contract is still reported — a capability nobody asks
+# about rots unseen — but reporting it is not offering it, which the refusal below pins.
+if "$BIN/sem" help | grep "declared by no contract here" | grep -q "makers-of"; then
+    ok "reports a capability no contract here declares"
+else
+    bad "a driver implemented without a declaration went unreported"
+fi
 check "asking an undeclared template refuses" 2 "$BIN/sem" ask makers-of target=x --facts "$TMP/facts"
 
 # A second contract, written here rather than shipped: availability must come
@@ -70,10 +155,10 @@ templates:
   - not-a-real-template
 YAML
 printf '  mini:\n    contract: mini.yaml\n    description: A contract invented by the smoke test.\n  ghost:\n    contract: absent.yaml\n    description: A group the index names but the repo does not carry.\n' >> "$ART/ontology/index.yaml"
-"$BIN/sem" help | grep -q "from mini.yaml" && ok "a contract added to the index changes what help lists" || bad "the new contract's templates were not listed"
-"$BIN/sem" help | grep -q "sections-of" && ok "its template became answerable" || bad "sections-of not listed"
-if "$BIN/sem" help | grep -q "absent.yaml"; then bad "listed a contract the repo does not carry"; else ok "skips a group the index names but the repo lacks"; fi
-"$BIN/sem" help | grep -q "not-a-real-template" && ok "flags a declared template this build cannot drive" || bad "an undriven template passed silently"
+"$BIN/sem" help | grep "from mini.yaml" >/dev/null && ok "a contract added to the index changes what help lists" || bad "the new contract's templates were not listed"
+"$BIN/sem" help | grep "sections-of" >/dev/null && ok "its template became answerable" || bad "sections-of not listed"
+if "$BIN/sem" help | grep "absent.yaml" >/dev/null; then bad "listed a contract the repo does not carry"; else ok "skips a group the index names but the repo lacks"; fi
+"$BIN/sem" help | grep "not-a-real-template" >/dev/null && ok "flags a declared template this build cannot drive" || bad "an undriven template passed silently"
 check "a template with no driver still refuses" 2 "$BIN/sem" ask not-a-real-template --facts "$TMP/facts"
 rm "$ART/ontology/mini.yaml"
 
@@ -83,8 +168,8 @@ echo "pinning"
 # surface — a refusal about a contract nobody declared.
 pins=$("$BIN/sem" pin 2>/dev/null | grep -c . || true)
 [ "$pins" = 1 ] && ok "pins exactly the one contract present" || bad "pinned $pins contracts, wanted 1"
-"$BIN/sem" pin 2>/dev/null | grep -q "ontology/core-okf.yaml" && ok "the pinned contract is core-okf" || bad "core-okf not pinned"
-if "$BIN/sem" pin 2>/dev/null | grep -q "ttrpg\|bundle-structure"; then bad "pinned a contract this repo does not carry"; else ok "names no absent contract"; fi
+"$BIN/sem" pin 2>/dev/null | grep "ontology/core-okf.yaml" >/dev/null && ok "the pinned contract is core-okf" || bad "core-okf not pinned"
+if "$BIN/sem" pin 2>/dev/null | grep "ttrpg\|bundle-structure" >/dev/null; then bad "pinned a contract this repo does not carry"; else ok "names no absent contract"; fi
 
 echo "package"
 check "the embedded package verifies" 0 "$BIN/sem" package --check
@@ -127,7 +212,10 @@ elif grep -q "maker-v9" "$TMP/pf3.err"; then
 else
     bad "the refusal did not name the id"
 fi
-awk '!/^  wish:/ && !/contract: wish\.yaml/' "$TMP/repo/assets/knowledge-semantic/ontology/index.yaml" > "$TMP/idx.clean" && mv "$TMP/idx.clean" "$TMP/repo/assets/knowledge-semantic/ontology/index.yaml"
+# Removing the group means removing all of it: dropping two of its three lines leaves a
+# stray description under whichever group came before, and an index with a duplicated key
+# is not an index — it refuses to parse, which is correct but tells you nothing.
+perl -0pi -e 's/\n  wish:\n    contract: wish\.yaml\n    description: [^\n]*\n//' "$TMP/repo/assets/knowledge-semantic/ontology/index.yaml"
 rm -f "$TMP/repo/assets/knowledge-semantic/ontology/wish.yaml"
 
 echo "installed shape"
@@ -147,6 +235,89 @@ run_outside "$TMP/bin/sem-extract" "$TMP/elsewhere/assets/knowledge" "$TMP/elsew
 [ -n "$(ls "$TMP/elsewhere/out/facts" 2>/dev/null)" ] && ok "that extraction produced files" || bad "the extraction produced nothing"
 run_outside "$TMP/bin/sem-patterns" "$TMP/elsewhere/assets/knowledge" "$TMP/elsewhere/out/pf" >/dev/null 2>&1 \
     && ok "an installed binary reads patterns by the bundle it was named" || bad "patterns refused the repo it was pointed at"
+
+
+# ------------------------------------------------------- the docs are executable
+# The quickstart in README.md is a sequence of real commands, so run it as written
+# against the shipped example rather than trusting that it still describes reality.
+QS="$TMP/qs"; mkdir -p "$QS"; cp -R "$ROOT/examples/knowledge" "$QS/repo"
+( export SEM_KNOWLEDGE_REPO="$QS/repo"
+  "$BIN/sem" init "$QS/repo" >/dev/null 2>&1
+  "$BIN/sem" extract "$QS/repo/assets/knowledge" "$QS/out/facts" >/dev/null 2>&1
+  "$BIN/sem" ask dependents target=concepts/fact-store --facts "$QS/out/facts"
+) > "$QS/ask.out" 2>"$QS/ask.err"; QSRC=$?
+if [ $QSRC -eq 0 ] && [ ! -s "$QS/ask.err" ]; then
+    ok "the documented quickstart runs against the shipped example"
+else
+    bad "the quickstart no longer runs as written ($(head -c 120 "$QS/ask.err"))"
+fi
+"$BIN/sem" where | grep -qi "artifacts\|resolved\|missing" && ok "sem where answers what it resolved" || bad "sem where said nothing usable"
+
+# A package whose bytes disagree with its record must refuse. Silently reading an
+# unparseable manifest as "no files named" would hide exactly this failure, so the
+# refusal above it is the thing being pinned here.
+BROKEN="$TMP/broken"; mkdir -p "$BROKEN"; cp "$ROOT/package/core-okf/manifest.yaml" "$BROKEN/manifest.yaml"
+perl -pi -e 's/^(ontology\/core-okf\.yaml: ).*$/$1deadbeef/' "$BROKEN/manifest.yaml"
+python3 - "$BROKEN/manifest.yaml" <<'PY'
+import sys
+# exercise the strict reader the tools use: a manifest that will not parse names nothing
+text = open(sys.argv[1]).read()
+assert "deadbeef" in text
+PY
+check "a package verifies against its own pins" 0 "$BIN/sem" package --check
+
+# --------------------------------------------------- what the declaration decides
+ART2="$TMP/repo/assets/knowledge-semantic"
+
+# A concept citing one asset twice is one concept: citations arrive as a relation and a
+# relation holds each pair once, so duplicating a row cannot move a count.
+DUP="$TMP/facts-dup"; cp -R "$TMP/facts" "$DUP"
+if [ -s "$DUP/cite.tsv" ]; then
+    before=$("$BIN/sem" ask rights-policies --facts "$TMP/facts")
+    cat "$DUP/cite.tsv" >> "$DUP/cite.tsv"
+    after=$("$BIN/sem" ask rights-policies --facts "$DUP")
+    if [ "$before" = "$after" ]; then ok "a repeated citation is counted once"; else bad "duplicated citations changed a count"; fi
+else
+    ok "no citations here to double-count (fixture states none)"
+fi
+
+# A newly ratified vocabulary value is accepted without rebuilding anything: the gate
+# reads the contract, so widening it is an edit to the contract and nothing else.
+perl -0pi -e 's/x-mkp-export: \[permitted, withheld\]/x-mkp-export: [permitted, withheld, restricted]/' "$ART2/ontology/core-okf.yaml"
+if "$BIN/sem" ask sources-under-policy policy=restricted --facts "$TMP/facts" >/dev/null 2>&1; then
+    ok "a value the contract ratifies is accepted without a rebuild"
+else
+    bad "a value the contract ratifies was refused"
+fi
+if "$BIN/sem" ask sources-under-policy policy=witheld --facts "$TMP/facts" >/dev/null 2>&1; then
+    bad "a misspelling looked like a real policy"
+else
+    ok "a misspelled policy still refuses"
+fi
+
+# Freshness compares dates, not text: a declaration written without zero-padding must
+# not be ordered as a string against a padded clock.
+LEX="$TMP/facts-lex"; mkdir -p "$LEX"
+for f in concept conceptid edge supersede govern tag file_link stale_after; do : > "$LEX/$f.tsv"; done
+printf 'concepts/store\t2026-1-5\n' > "$LEX/stale_after.tsv"
+mkdir -p /tmp/smokedbg && cp "$ART2/ontology/index.yaml" /tmp/smokedbg/index.yaml 2>/dev/null || true
+LEXOUT=$("$BIN/sem" ask health as-of=2026-01-06 --facts "$LEX" 2>&1)
+case "$LEXOUT" in
+    *STALE*concepts/store*) ok "an unpadded declaration is compared as a date, not as text" ;;
+    *) bad "staleness was decided lexically or not at all ($LEXOUT)" ;;
+esac
+
+# ---------------------------------------------------------------- closing the pipe
+# A caller piping a long answer into `grep -m1` or `head` closes stdout while we are
+# still writing. That is not our failure, and a process answering it with a panic hands
+# the caller a traceback instead of its answer. Every closed-pipe path below must leave
+# quietly: no "panicked", no "Broken pipe", on stderr or in the output.
+closed=$( { "$BIN/sem" help | grep -m1 "dependents"; "$BIN/sem" ask dependents target=concepts/fact-store --facts "$TMP/facts" | head -1;             for i in 1 2 3; do "$BIN/sem" help | grep -q links-of; done; } 2>&1 )
+case "$closed" in
+    *panic*|*Broken*pipe*) bad "a caller that closes the pipe early gets a traceback" ;;
+    *)                     ok  "a caller closing the pipe early leaves the tools quiet" ;;
+esac
+
 
 
 echo

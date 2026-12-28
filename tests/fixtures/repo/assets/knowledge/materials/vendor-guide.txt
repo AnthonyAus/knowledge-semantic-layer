@@ -1,0 +1,1 @@
+Vendor guide stand-in: the bytes themselves are never parsed.

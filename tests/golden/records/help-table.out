@@ -1,0 +1,42 @@
+sem — deterministic semantic questions over the OKF bundle
+
+  sem extract  <bundle-dir> [-o OUT]        structure facts -> TSV dir
+  sem patterns <bundle-dir> [-o OUT]        content patterns -> vocab/leads
+  sem ask      <template> <name>=<value>…   one deductive question
+                  --facts DIR               extracted facts to answer from
+                  --program FILE            alternate rule program (locked default otherwise)
+  sem diff     <facts-dir-A> <facts-dir-B>  semantic delta (exit 3 = delta)
+  sem watch    [bundle-dir]                 baseline-diff refresh loop
+  sem groups                                  list ontology groups, versions, pinned hashes
+  sem pin [--baseline FILE]                   print/verify contract pins (schema + semantic surface)
+  sem surface <file>                          print a contract's semantic projection (golden-pinned)
+  sem vocab [--check BASELINE]                list vocabulary entries; classify a change additive or meaning
+  sem init     [<knowledge-repo>]        place the core-okf baseline in a repo
+  sem package  [--check]               list/verify the shared core-okf package
+  sem install [--dest DIR]                 stage this binary into a carrier directory
+  sem where                                what it resolved, and what is missing
+
+Artifacts come from SEM_ARTIFACTS_DIR, or SEM_KNOWLEDGE_REPO, or the repo above
+this executable / the working directory. `sem init <repo>` writes the baseline.
+
+Exit codes: 0 ok / identical, 2 refused (usage, unknown template/binding,
+lock drift), 3 semantic delta. Absence in output means 'not stated', never error.
+
+Templates are not listed here: they are declared by the ontology contracts in
+the repo you are pointing at, and `sem help` lists what those can answer.
+
+Templates and their bindings, grouped by the contract that declares them:
+  from core-okf.yaml
+    dependents          target=<concept-id>              transitive consumers
+    direct-consumers    target=<concept-id>              direct edges only
+    governed-of         target=<concept-id>              who declared governance over it
+    governs             target=<concept-id>              what it declared governance over
+    links-of            target=<concept-id>              knowledge edges and file links, tagged
+    health              as-of=<RFC3339>                  stale on or after an injected clock
+    rights-policies     (none)                           which rights policies exist here, with counts
+    source-rights       source=<id|path>                 the policy one source traces to, and why
+    sources-under-policy policy=<value>                   every source sitting under one policy
+  implemented in this build but declared by no contract here: makers-of, steps-of, nodes-of, limits-of, carries-adjective, roll, sections-of, section
+  Those refuse until a contract declares them; declaring one is an enablement act.
+  A template answers only where its contract is present; elsewhere `sem ask` refuses.
+  Each row is the declaration beside it: `sem help <question>` points at where that lives.
