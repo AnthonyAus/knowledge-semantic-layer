@@ -116,3 +116,33 @@ Correcting the fixture's links moved exactly one recorded answer, toward the tru
 a citation that names nothing should never again look like a real zero, extraction now
 reports the ones it cannot place inside the bundle, beside its summary. Links carrying a
 scheme are citations to material outside any bundle by design and are not reported.
+
+## The first quirk, now characterised — and still yours to decide
+
+`sem ask dependents target=concepts/store` returns `concepts/store` among its answers.
+That is not a bug in the closure: the fixture asserts a genuine 2-cycle, because
+`concepts/api.md` says the API serves the fact store and `concepts/store.md` says the
+store feeds the API. Transitive reach therefore entails each of them reaching itself,
+through the other. Ask for the derived relation directly and the self-pairs are there
+before any question narrows anything:
+
+```
+consumes   concepts/api    concepts/api
+consumes   concepts/store  concepts/store
+```
+
+So the choice is about what "depends on" should mean when knowledge really does form a
+cycle, and three answers are available:
+
+1. **Leave it.** Faithful to what is declared; the cycle is real knowledge and the
+   answer says so. Costs a reader a puzzled second look at their own id in the output.
+2. **Declare it away.** A field on the question — say `exclude_reflexive: true` — read by
+   the generic path, which drops rows whose projected columns all equal the binding.
+   Answers get cleaner; the fixture's recorded answers move, and the declaration is where
+   anyone can see the ruling was made.
+3. **Change the knowledge.** Remove one direction of the cycle. Cleanest output, and it
+   throws away the only fixture case proving the closure is transitive rather than one
+   hop, which is exactly what these records exist to catch.
+
+Leaving it for now, because option 2 is a semantic ruling rather than an implementation
+detail and option 3 would delete coverage while making the tests look tidier.
