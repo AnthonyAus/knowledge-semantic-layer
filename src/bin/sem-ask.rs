@@ -582,7 +582,14 @@ where
             std::process::exit(2);
         }
     }
+    let project_or_all: Vec<usize> = if project.is_empty() { (1..=arity).collect() } else { project.clone() };
     let format = text("format");
+    // Whether an answer may name the thing asked about. Reach really does entail it when
+    // knowledge forms a cycle, so the closure stays faithful and the *question* decides
+    // whether reaching itself is part of what was asked — declared beside the rest of
+    // it, so anyone reading the contract can see the ruling was made on purpose.
+    let exclude_self = field("exclude_self").and_then(|v| v.as_bool()).unwrap_or(false);
+    let asked: Vec<&str> = binds.values().map(|v| v.as_str()).collect();
     let mut lines: BTreeSet<String> = BTreeSet::new();
     for row in &rows {
         let rendered = match (&format, project.is_empty()) {
@@ -599,6 +606,20 @@ where
             (_, true) => row.join("\t"),
             (_, false) => project.iter().map(|c| row.get(c - 1).cloned().unwrap_or_default()).collect::<Vec<_>>().join("\t"),
         };
+        if exclude_self {
+            // Only a row made entirely of what the caller already named is dropped: a
+            // line carrying anything else is an answer even when one column repeats.
+            let cols: Vec<String> = match &format {
+                Some(_) => (1..=arity).map(|c| row.get(c - 1).cloned().unwrap_or_default()).collect(),
+                None => {
+                    let idx: Vec<usize> = if project.is_empty() { (1..=arity).collect() } else { project.clone() };
+                    idx.iter().map(|c| row.get(c - 1).cloned().unwrap_or_default()).collect()
+                }
+            };
+            if !cols.is_empty() && cols.iter().all(|v| asked.contains(&v.as_str())) {
+                continue;
+            }
+        }
         lines.insert(rendered);
     }
     if lines.is_empty() {

@@ -6,7 +6,7 @@ schema: 0
 name: core-okf
 description: "Generic OKF structure ontology plus the deductive rule program over its relations. Domain contracts are not part of this package; they belong to the repo that ratifies them."
 files:
-  ontology/core-okf.yaml: c6568733971858c365b9c17ee21da04c2be2c9247459a8c9de13a64051998105
+  ontology/core-okf.yaml: 3b119a2ace42b5d03567bf0537f855190a57e5c4412c609c03ce44c3349786f0
   rules/questions.dl: ca82cdc91079b3e66b7647593b4bec16ebed2e2cf4ce6e0de3f96f85406f69cf
 # No mounts. A consumer does not link into this package; it runs `sem init`,
 # which writes the files embedded in the binary into the consumer's own tree and

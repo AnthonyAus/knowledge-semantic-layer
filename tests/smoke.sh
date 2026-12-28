@@ -261,6 +261,23 @@ else
     ok "a link to something outside any bundle needs no warning"
 fi
 
+# A cyclic bundle really does entail each concept reaching itself; what the question
+# answers excludes, because the declaration says so rather than because a filter hides
+# somewhere invisible. The quickstart example has no cycle to prove either half with, so
+# this stands up one that does.
+CYC="$TMP/cyclic"; cp -R "$ROOT/tests/fixtures/repo" "$CYC"
+"$BIN/sem" init "$CYC" >/dev/null 2>&1
+CYFACTS="$TMP/facts-cyclic"
+"$BIN/sem" extract "$CYC/assets/knowledge" "$CYFACTS" >/dev/null 2>&1
+DERIVED=$(SEM_ARTIFACTS_DIR="$CYC/assets/knowledge-semantic" \
+    "$BIN/sem-ask" "$CYFACTS" "$CYC/assets/knowledge-semantic/rules/questions.dl" 2>/dev/null \
+    | grep -c "^consumes[[:space:]]concepts/store[[:space:]]concepts/store")
+ASKED=$("$BIN/sem" ask dependents target=concepts/store --facts "$CYFACTS")
+if [ "$DERIVED" != "0" ] && ! printf '%s' "$ASKED" | grep -q "concepts/store"; then
+    ok "reach derives itself but the question does not answer with it"
+else
+    bad "self-reach handling: derived=$DERIVED asked=[$ASKED]"
+fi
 # ---------------------------------------------- a caller's mistake, named not raised
 # Bad arguments are the caller's doing and every other refusal leaves the same way:
 # stderr, exit 2, nothing on stdout, and no traceback anyone has to triage.

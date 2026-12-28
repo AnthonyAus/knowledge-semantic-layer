@@ -146,3 +146,13 @@ cycle, and three answers are available:
 
 Leaving it for now, because option 2 is a semantic ruling rather than an implementation
 detail and option 3 would delete coverage while making the tests look tidier.
+
+## Ruled: reach excludes itself, owner-directed 2026-12-28
+
+Option 2 above, with the decision written into the contract rather than the code.
+`dependents` now declares `exclude_self: true`, which drops a row only when every column
+it renders consists of something the caller already named — so `target=concepts/store`
+answers `concepts/api` and nothing else, while the derived closure keeps the self-pairs it
+entails, because a cycle in the knowledge is a fact about the knowledge. One-hop questions
+are untouched: they never needed the ruling, and suppressing there would hide a real
+self-declaration rather than an artefact of closure.

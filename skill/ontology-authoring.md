@@ -49,11 +49,17 @@ queries:
         type: concept-id          # what the caller types in; never substituted into text
         matches: [2]              # columns of the answer's relation this value compares against
     project: [1]                  # argument positions rendered, in order; default is every column
+    exclude_self: true            # an answer may not consist only of what the caller named
     format: "{1}\t{2} asset(s)"  # rendering when the columns need words around them
     on_empty: refuse              # refuse | empty — what an answer with no rows means
     empty_message: "..."          # the refusal wording, when on_empty is refuse
     help: |-                      # prose for whoever reads the file; pages point here, they do not copy it
 ```
+
+- `exclude_self` answers a question reach raises on its own: when knowledge cycles, the
+  closure really does entail each thing reaching itself, so the derivation stays faithful
+  and the *question* decides whether that counts. Only a row made entirely of what the
+  caller already named is dropped; anything else in it is still an answer.
 
 - `kind` is the contract between the declaration and the asking: `required` must be supplied,
   `clock` is a timestamp compared inside the program rather than parsed by eye, `vocabulary`

@@ -157,6 +157,10 @@ queries:
   dependents:
     backing: predicate
     from: consumes
+    # Reach is real when knowledge cycles, so the closure keeps every self-pair it
+    # derives; what this question answers excludes them. Owner-directed 2026-12-28:
+    # "who consumes X" is a question about other things.
+    exclude_self: true
     summary: "transitive consumers"
     bindings:
       target:
