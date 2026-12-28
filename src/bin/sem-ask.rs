@@ -516,7 +516,7 @@ where
         // A contract may name its reader after what it finds out rather than after the
         // code that reads it, so the question's own name counts as implemented too; what
         // is refused is a reader nobody here has, named however it is spelled.
-        if !CODE_DRIVERS.contains(&reader.as_str()) && !CODE_DRIVERS.contains(&name) {
+        if !CODE_DRIVERS.contains(&reader.as_str()) && !CODE_DRIVERS.iter().any(|r| *r == name) {
             eprintln!(
                 "REFUSED: '{name}' is backed by reader '{reader}', which this build does not implement — implemented here: {}",
                 CODE_DRIVERS.join(", ")
@@ -1113,11 +1113,9 @@ fn main() {
 /// Questions answered by reading files directly rather than from a declaration: the
 /// eight domain-shaped drivers above, plus `health`, whose comparison of a declared
 /// staleness against a caller's clock is computation no contract can state.
-const CODE_DRIVERS: [&str; 9] = [
-    "makers-of", "steps-of", "nodes-of", "carries-adjective", "limits-of", "roll",
-    "sections-of", "section", "health",
-];
-
+#[path = "../shared/readers.rs"]
+mod readers;
+use readers::READERS as CODE_DRIVERS;
 fn required_binding(template: &str) -> Option<&'static str> {
     match template {
         "health" => Some("as-of"),

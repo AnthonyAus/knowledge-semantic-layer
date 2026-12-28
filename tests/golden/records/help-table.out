@@ -36,7 +36,7 @@ Templates and their bindings, grouped by the contract that declares them:
     rights-policies     (none)                           which rights policies exist here, with counts
     source-rights       source=<id|path>                 the policy one source traces to, and why
     sources-under-policy policy=<value>                   every source sitting under one policy
-  implemented in this build but declared by no contract here: makers-of, steps-of, nodes-of, limits-of, carries-adjective, roll, sections-of, section
+  implemented in this build but declared by no contract here: carries-adjective, limits-of, makers-of, nodes-of, roll, section, sections-of, steps-of
   Those refuse until a contract declares them; declaring one is an enablement act.
   A template answers only where its contract is present; elsewhere `sem ask` refuses.
   Each row is the declaration beside it: `sem help <question>` points at where that lives.

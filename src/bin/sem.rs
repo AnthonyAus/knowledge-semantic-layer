@@ -139,10 +139,8 @@ fn contract_questions(path: &std::path::Path) -> (Vec<String>, std::collections:
 /// contract decides whether offering them is *allowed*, never whether the code is here.
 /// Reported wherever they are implemented without being declared, because a question
 /// nobody asks is invisible otherwise.
-const UNDECLARED_CAPABILITIES: &[&str] = &[
-    "makers-of", "steps-of", "nodes-of", "limits-of", "carries-adjective", "roll", "sections-of", "section",
-];
-
+#[path = "../shared/readers.rs"]
+mod readers;
 /// Every question declared anywhere under `root`, with the contract that declares it,
 /// plus the statements those contracts supply. Absent groups answer nothing and are
 /// skipped rather than listed.
@@ -358,10 +356,14 @@ fn print_templates() {
             }
             // Drivers implemented here whose names no contract offers: visible, because a
             // capability nobody asks about is a capability that rots unseen.
-            let orphan: Vec<&str> = UNDECLARED_CAPABILITIES.iter()
+            // Sorted, so the report reads the same whatever order the registry happens
+            // to list them in: a list whose order depends on a file's arrangement is a
+            // list that changes records for no reason anyone can point at.
+            let mut orphan: Vec<&str> = readers::READERS.iter()
                 .copied()
                 .filter(|c| !stated.contains_key(*c))
                 .collect();
+            orphan.sort();
             if !orphan.is_empty() {
                 emit!("  implemented in this build but declared by no contract here: {}", orphan.join(", "));
                 emit!("  Those refuse until a contract declares them; declaring one is an enablement act.");
