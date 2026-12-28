@@ -299,6 +299,31 @@ fn fact_rows(dir: &Path, name: &str) -> Vec<[String; 2]> {
 /// The reader a declaration names, or nothing when none does. The name a question is
 /// asked by and the thing that answers it are allowed to differ, because a contract may
 /// prefer to call a question what it finds out rather than what reads it.
+/// Everything a caller could have asked instead: what the contracts here declare,
+/// joined with the readers this build carries. Listing only one of the two is how a
+/// refusal comes to describe a smaller tool than the one that answered — the declared
+/// questions were the majority and the list never mentioned them.
+fn answerable_names(root: &Path) -> Vec<String> {
+    let mut names: Vec<String> = vec![];
+    for (file, doc) in contract_docs(root) {
+        let Some(queries) = doc.as_mapping()
+            .and_then(|m| m.get(serde_norway::Value::String("queries".into())))
+            .and_then(|q| q.as_mapping())
+        else { continue };
+        for (k, _) in queries {
+            if let Some(n) = k.as_str() {
+                if !names.iter().any(|seen| seen == n) { names.push(n.to_string()); }
+            }
+        }
+        let _ = file;
+    }
+    for r in CODE_DRIVERS {
+        if !names.iter().any(|seen| seen == r) { names.push((*r).to_string()); }
+    }
+    names.sort();
+    names
+}
+
 fn declared_reader(root: &Path, name: &str) -> Option<String> {
     let (_file, decl) = declaration_for(root, name)?;
     decl.as_mapping()?
@@ -911,7 +936,7 @@ fn main() {
                 (_, asked) => asked.to_string(),
             };
             if !CODE_DRIVERS.contains(&reader.as_str()) {
-                eprintln!("unknown template '{name}' (have: {})", CODE_DRIVERS.join(", "));
+                eprintln!("unknown template '{name}' (have: {})", answerable_names(&artifacts_root(None)).join(", "));
                 std::process::exit(2);
             }
             // The one binding every code-backed question here narrows on.
@@ -1069,7 +1094,7 @@ fn main() {
                 other => {
                     // A name nothing declares and this build does not implement: say so
                     // by listing what it does have, rather than answering with nothing.
-                    eprintln!("unknown template '{other}' (have: {})", CODE_DRIVERS.join(", "));
+                    eprintln!("unknown template '{other}' (have: {})", answerable_names(&artifacts_root(None)).join(", "));
                     std::process::exit(2);
                 }
             }
