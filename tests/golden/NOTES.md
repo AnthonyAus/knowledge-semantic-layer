@@ -81,3 +81,22 @@ only pays for the predicates it reads; and parse contracts once per process in `
 as well, which the listing path already does after being caught re-reading a file once
 per row (`sem help` went from 21.7 ms to 6.3 ms on that fix alone). Neither changes an
 answer, which is why neither is bundled into this change.
+
+## A performance hypothesis, tested and rejected
+
+The migration left the question path slower, and the obvious suspect was enumerating
+every derived predicate before answering. Two builds were compiled — one enumerating
+always, one skipping enumeration whenever a question was named — and alternated forty
+times each against the same facts so machine drift cancels:
+
+| | median |
+|---|---|
+| always enumerate | 10.01 ms |
+| skip when a question is asked | 9.73 ms |
+
+That is 0.28 ms of a ten millisecond run, so enumeration is not what costs. The
+increase sits elsewhere and is by design: sixteen declared relations load and get their
+row widths checked where four used to, the contract is parsed strictly before anything
+answers, and every reference in the rule program is checked against what is declared.
+Those three are the loudness this change bought, so they are the price rather than a
+regression to be chased. No change was opened for lazy derivation.
