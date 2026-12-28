@@ -645,7 +645,6 @@ where
             std::process::exit(2);
         }
     }
-    let project_or_all: Vec<usize> = if project.is_empty() { (1..=arity).collect() } else { project.clone() };
     let format = text("format");
     // Whether an answer may name the thing asked about. Reach really does entail it when
     // knowledge forms a cycle, so the closure stays faithful and the *question* decides
