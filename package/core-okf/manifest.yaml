@@ -6,19 +6,22 @@ schema: 0
 name: core-okf
 description: "Generic OKF structure ontology plus the deductive rule program over its relations. Domain contracts are not part of this package; they belong to the repo that ratifies them."
 files:
-  ontology/core-okf.yaml: 661e42a3738fe0d7e7beed41a1cc737c55a942a2eb31d35714a2b57840b855ea
-  rules/questions.dl: f2d924639dcea25ffdade4cbe7669442c8bc4df81ed321b331541eda0cbfed80
+  ontology/core-okf.yaml: c6568733971858c365b9c17ee21da04c2be2c9247459a8c9de13a64051998105
+  rules/questions.dl: ca82cdc91079b3e66b7647593b4bec16ebed2e2cf4ce6e0de3f96f85406f69cf
 # No mounts. A consumer does not link into this package; it runs `sem init`,
 # which writes the files embedded in the binary into the consumer's own tree and
 # records digests there. One home for the contract, zero cross-repo links.
 history:
   - at: 2026-12-22
-    note: Split out of assets/knowledge-semantic so more than one knowledge repo can pin one home instead of restating the contract. Owner-directed.
+    note: "Split out of assets/knowledge-semantic so more than one knowledge repo can pin one home instead of restating the contract. Owner-directed."
   - at: 2026-12-26
-    note: Published as a standalone package. Mounts removed — consumers initialise instead of linking — and the files are compiled into `sem`, so an installed binary can write its own baseline.
+    note: "Published as a standalone package. Mounts removed — consumers initialise instead of linking — and the files are compiled into `sem`, so an installed binary can write its own baseline."
   - at: 2026-12-26
-    note: core-okf declares its own `templates:` list, so template availability is discovered from the ontology instead of hardcoded in the binary.
+    note: "core-okf declares its own `templates:` list, so template availability is discovered from the ontology instead of hardcoded in the binary."
   - at: 2026-12-26
-    note: core-okf declares the content readers it ratifies (`patterns:`), so readers are gated by the ontology the same way templates are.
+    note: "core-okf declares the content readers it ratifies (`patterns:`), so readers are gated by the ontology the same way templates are."
   - at: 2026-12-26
-    note: core-okf declares the content readers it ratifies (`patterns:`), and the pattern readers read that declaration instead of running unconditionally.
+    note: "core-okf declares the content readers it ratifies (`patterns:`), and the pattern readers read that declaration instead of running unconditionally."
+  - at: 2026-12-28
+    note: "Questions moved out of the binary into this contract. `queries:` now declares availability, bindings with kinds, the relation each answer rides on, its projection and render shape, and what an empty answer means; the binary reads them instead of carrying tables of its own. Drift was the risk being closed: a question whose meaning lived only in code could be answered somewhere the contract did not offer it. Answers are unchanged — the recorded goldens reproduce byte for byte."
+

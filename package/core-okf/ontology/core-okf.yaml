@@ -1,7 +1,7 @@
 # Semantic layer ontology v0 — the reviewed contract both engines serve.
 # Tools do not parse this file yet; it is the human/agent-reviewable source
 # of truth that rules/questions.dl and the oracle rules must agree with.
-schema: 6
+schema: 7
 bundle: assets/knowledge
 # The shape this contract must project into: the union of sections its family
 # produces, not merely the ones it happens to carry today. The reader verifies
@@ -148,17 +148,169 @@ policies:
 # rather than answering empty — which would read as "not stated" when the truth
 # is "this repo does not ask that question". The binary owns the usage line,
 # the bindings and the drill-down; it owns none of the availability.
-templates:
-  - dependents
-  - direct-consumers
-  - governed-of
-  - governs
-  - links-of
-  - health
-  - rights-policies
-  - source-rights
-  - sources-under-policy
+# Questions this contract answers, and what asking one means. Availability used to
+# live in a bare `templates:` list while the meaning lived in Rust; both now sit
+# together, so a contract states what it offers in one place. `templates:` is still
+# read for questions declared ahead of any statement about them — those are reported
+# as having no driver, which is the honest reading of a name with nothing behind it.
+queries:
+  dependents:
+    backing: predicate
+    from: consumes
+    summary: "transitive consumers"
+    bindings:
+      target:
+        kind: required
+        type: concept-id
+        matches: [2]
+    project: [1]
+    help: |-
+      binding   target=<concept-id> — the consumed-to thing you ask about.
+      answer    concept ids that transitively reach the target along citation
+                edges (full closure; see ontology policy closure_depth).
+      format    one sorted concept-id per line; empty = nobody states dependence.
+      example   sem ask dependents target=c --facts out/tiny
+                -> a, b   (a reaches c only through b: the closure at work)
+  direct-consumers:
+    backing: predicate
+    from: edge
+    summary: "direct edges only"
+    bindings:
+      target:
+        kind: required
+        type: concept-id
+        matches: [2]
+    project: [1]
+    help: |-
+      binding   target=<concept-id>.
+      answer    only the concepts holding a direct edge to the target.
+      format    one sorted concept-id per line.
+      contrast  differencing this from dependents shows exactly what one extra
+                hop contributes — e.g. on the tiny fixture, direct gives b alone
+                while dependents adds a.
+  governed-of:
+    backing: predicate
+    from: govern
+    summary: "who declared governance over it"
+    bindings:
+      target:
+        kind: required
+        type: concept-id
+        matches: [2]
+    project: [1]
+    help: |-
+      binding   target=<concept-id> — the governed thing.
+      answer    concepts whose x-mkp-governs field resolves here (one hop, by
+                construction; governance is declared intent, never inferred
+                reachability — that heuristic was measured and rejected).
+      format    one sorted concept-id per line.
+  governs:
+    backing: predicate
+    from: govern
+    summary: "what it declared governance over"
+    bindings:
+      target:
+        kind: required
+        type: concept-id
+        matches: [1]
+    project: [2]
+    help: |-
+      binding   target=<concept-id> — the governing concept.
+      answer    what it declares governance over, inverse of governed-of.
+      format    one sorted concept-id per line.
+  links-of:
+    backing: predicate
+    from: links_of
+    summary: "knowledge edges and file links, tagged"
+    bindings:
+      target:
+        kind: required
+        type: concept-id
+        matches: [1]
+    project: [2, 3]
+    help: |-
+      binding   target=<concept-id> — the linking concept.
+      answer    its outgoing references, tagged by family: edge= knowledge link
+                to another concept, file_link= non-concept target (asset, index).
+      format    '<family><TAB><target>' sorted; keeps the ontology's separation
+                of knowledge edges from file-class links visible per answer.
+  health:
+    backing: reader
+    reader: stale-after-v1
+    summary: "stale on or after an injected clock"
+    bindings:
+      as-of:
+        kind: clock
+        type: RFC3339
+    help: |-
+      binding   as-of=<RFC3339> (bare dates accepted) — the injected clock; the
+                runtime itself never reads the wall clock.
+      answer    concepts stale at that instant under okf spec semantics:
+                now >= stale_after, or a value that does not parse.
+      format    'STALE<TAB>id<TAB>declared<TAB>past-due|invalid-value'.
+  rights-policies:
+    backing: predicate
+    from: policy_summary
+    summary: "which rights policies exist here, with counts"
+    bindings: {}
+    format: "{1}\t{2}\t{3} asset(s)\t{4} concept(s) cite it"
+    help: |-
+      bindings  none — this asks about the collection, so a target here would be wrong.
+      answer    '<rights><TAB><export><TAB><assets><TAB><concepts citing them>'. Every policy actually declared in this bundle, counted off the same facts the joins use. A policy whose material is never cited shows zero citers, which is a fact rather than a failure to find any.
+      format    sorted. Empty output = no concept here declares rights at all, which for an OKF bundle is the normal state, not an error.
+  source-rights:
+    backing: predicate
+    from: rights_trace
+    summary: "the policy one source traces to, and why"
+    bindings:
+      source:
+        kind: required
+        type: id|path
+        matches: [2, 1]
+    project: [1, 2, 3, 4, 5]
+    on_empty: refuse
+    empty_message: "no right facts for '{value}' — matched neither a descriptor id nor an asset path in this bundle"
+    help: |-
+      bindings  source=<id or path> — either key space works: a descriptor id such as references/sources/manual.source, or an asset path such as references/sources/manual.pdf. The question arrives from whichever side the caller holds.
+      answer    '<descriptor><TAB><asset><TAB><rights><TAB><export><TAB><basis>' — the policy plus the reason behind the packaging decision, the basis being the owner's own recorded words rather than a guess at the licence text.
+      format    exit 2 when the value matches neither descriptor ids nor asset paths; a typo answering empty would be indistinguishable from an unstated fact.
+  sources-under-policy:
+    backing: predicate
+    from: rights_trace
+    summary: "every source sitting under one policy"
+    bindings:
+      policy:
+        kind: vocabulary
+        type: value
+        matches: [3, 4]
+        label: right policy
+        vocabularies:
+          - name: rights
+            keys: [x-mkp-rights]
+          - name: export
+            keys: [x-mkp-export]
+    project: [1, 2, 3, 4]
+    help: |-
+      bindings  policy=<value> — a ratified rights value (proprietary-all-rights-reserved, undeclared) or an export decision (permitted, withheld). Both vocabularies are searched, so 'withheld' and 'undeclared' can be asked the same way.
+      answer    '<descriptor><TAB><asset><TAB><rights><TAB><export>' for every source under that policy — the impacted set a withdrawal or licensing change would have to reach.
+      format    empty = nothing declared under it, which is a real answer; an unrecognised value refuses and prints the declared sets.",
 
+
+      "sections-of" => "bindings  target=<concept-id> — required. Any concept in the bundle.\
+      answer    one row per heading: '<level><TAB><heading><TAB><start>-<end><TAB><bytes>B'.\
+                An H2 runs to the next H2, an H3 to the next H3 or H2, so a file's\
+                coarse structure and its individual rules are both in the answer and\
+                the caller picks the granularity. Spans are body-relative: the reader\
+                sees the document without its frontmatter, so a span is not a line\
+                number in the file.\
+      format    sorted. Empty = the concept has no headings at all, which is a fact\
+                about the document, not a failure to read it.\
+      why       the largest concept in a bundle is often opened to read one\
+                section of it. This is the map that makes reading a section\
+                possible instead of reading the whole file.\
+      note      the guard is the heading and nothing else. A '### Worked example'\
+                comes back labelled as such; deciding which prose illustrates and\
+                which prose governs is the inference this layer does not perform.
 # Content readers this contract ratifies. `sem-patterns` runs a reader only
 # where a contract declares it: emitting rows for a prose shape nobody ratified
 # is the extractor making claims, which is what this layer exists to prevent.

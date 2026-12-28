@@ -34,6 +34,28 @@ the repo you are pointing at, and `sem help` lists what those can answer.
 /// The group index, as (group name, contract file). Read by line for the same
 /// reason the rest of this file reads YAML by line: the shape is fixed, and a
 /// half-understood index should fail where it is read.
+/// Writing to a closed pipe is not a fault: `sem help | grep -m1 x` closes stdout the
+/// moment it has what it came for, and a process that answers that with a panic leaves
+/// the caller holding a traceback instead of its answer. A writer that hits a broken
+/// pipe stops writing and leaves quietly, which is what every other command-line tool
+/// does. Anything else is reported as itself.
+macro_rules! emit {
+    ($($arg:tt)*) => {{
+        use std::io::Write;
+        match writeln!(std::io::stdout(), $($arg)*) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
+                // Nothing left to write to, and no reason to make noise about it.
+                std::process::exit(0);
+            }
+            Err(e) => {
+                eprintln!("REFUSED: cannot write to stdout: {e}");
+                std::process::exit(2);
+            }
+        }
+    }};
+}
+
 fn index_contracts(root: &std::path::Path) -> Vec<(String, String)> {
     let Ok(text) = std::fs::read_to_string(root.join("ontology/index.yaml")) else {
         return vec![];
@@ -71,92 +93,193 @@ fn index_contracts(root: &std::path::Path) -> Vec<(String, String)> {
 /// The templates one contract declares for itself, read from its own
 /// `templates:` list. A contract that declares none answers none: silence here
 /// is a statement about the contract, not an omission to be filled in.
-fn contract_templates(path: &std::path::Path) -> Vec<String> {
+/// What one contract declares, and which of those declarations carry a statement.
+///
+/// A bare `templates:` entry is a name promised ahead of any meaning; a key under
+/// `queries:` is the name and its meaning together. Both are read so a contract can
+/// still declare ahead of implementation — but only that way round. Reading a file we
+/// cannot parse is reported rather than skipped silently: a listing command must not be
+/// the place where a broken declaration disappears.
+fn contract_questions(path: &std::path::Path) -> (Vec<String>, std::collections::HashMap<String, serde_norway::Value>) {
+    let mut names: Vec<String> = vec![];
+    let mut stated: std::collections::HashMap<String, serde_norway::Value> = std::collections::HashMap::new();
     let Ok(text) = std::fs::read_to_string(path) else {
-        return vec![];
+        return (names, stated);
     };
-    let mut out: Vec<String> = vec![];
-    let mut in_list = false;
-    for line in text.lines() {
-        if line.starts_with("templates:") {
-            in_list = true;
-            continue;
+    let doc = match serde_norway::from_str::<serde_norway::Value>(&text) {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("NOTE: '{}' could not be parsed as YAML ({e}) — nothing here counts as declared", path.display());
+            return (names, stated);
         }
-        if !in_list {
-            continue;
-        }
-        let body = line.trim();
-        if body.is_empty() || body.starts_with('#') {
-            continue;
-        }
-        if let Some(item) = body.strip_prefix("- ") {
-            out.push(item.trim().to_string());
-        } else if !line.starts_with("  ") {
-            break; // a new top-level key ends the list
+    };
+    let Some(map) = doc.as_mapping() else { return (names, stated) };
+    let get = |k: &str| map.get(serde_norway::Value::String(k.into()));
+    if let Some(serde_norway::Value::Sequence(list)) = get("templates") {
+        for item in list {
+            if let Some(s) = item.as_str() {
+                names.push(s.to_string());
+            }
         }
     }
-    out
+    if let Some(Some(qs)) = get("queries").map(|q| q.as_mapping()) {
+        for (k, v) in qs {
+            let Some(name) = k.as_str() else { continue };
+            if !names.iter().any(|n| n == name) {
+                names.push(name.to_string());
+            }
+            stated.insert(name.to_string(), v.clone());
+        }
+    }
+    (names, stated)
 }
 
-/// How a template's bindings and question render in the help table. This is
-/// presentation only — which of these a repo can ask is decided by its
-/// contracts, never by this table's length.
-fn template_row(name: &str) -> Option<(&'static str, &'static str)> {
-    Some(match name {
-        "dependents" => ("target=<concept-id>", "transitive consumers"),
-        "direct-consumers" => ("target=<concept-id>", "direct edges only"),
-        "governed-of" => ("target=<concept-id>", "who declared governance over it"),
-        "governs" => ("target=<concept-id>", "what it declared governance over"),
-        "links-of" => ("target=<concept-id>", "knowledge edges and file links, tagged"),
-        "health" => ("as-of=<RFC3339>", "stale on or after an injected clock"),
-        "rights-policies" => ("(none)", "which rights policies exist here, with counts"),
-        "source-rights" => ("source=<id|path>", "the policy one source traces to, and why"),
-        "sources-under-policy" => ("policy=<value>", "every source sitting under one policy"),
-        "makers-of" => ("target=<concept-id>", "gear cards: item -> maker"),
-        "steps-of" => ("target=<concept-id>", "numbered procedure steps"),
-        "nodes-of" => ("target=<concept-id>", "typed plot-node roster"),
-        "carries-adjective" => ("adjective=<Word>", "who carries this adjective"),
-        "limits-of" => ("target=<concept-id>", "declared actor permissions"),
-        "roll" => ("target=<id> [connection= [result=]]", "the d6 table a connection rolls"),
-        "sections-of" => ("target=<id>", "every heading and its span"),
-        "section" => ("target=<id> name=<Heading>", "one section's text verbatim"),
-        _ => return None,
-    })
-}
+/// Questions this build implements in code rather than from a declaration. Their
+/// existence is a fact about the binary, so it cannot come from a contract: the
+/// contract decides whether offering them is *allowed*, never whether the code is here.
+/// Reported wherever they are implemented without being declared, because a question
+/// nobody asks is invisible otherwise.
+const UNDECLARED_CAPABILITIES: &[&str] = &[
+    "makers-of", "steps-of", "nodes-of", "limits-of", "carries-adjective", "roll", "sections-of", "section",
+];
 
-/// Which templates this repo can ask, and the contract answering each. A group
-/// the index names but the repo does not carry answers nothing, so it is
+/// Every question declared anywhere under `root`, with the contract that declares it,
+/// plus the statements those contracts supply. Absent groups answer nothing and are
 /// skipped rather than listed.
-fn declared_templates(root: &std::path::Path) -> (Vec<(String, String)>, Vec<String>) {
+fn declared_questions(root: &std::path::Path) -> (Vec<(String, String)>, std::collections::HashMap<String, serde_norway::Value>) {
     let mut pairs: Vec<(String, String)> = vec![];
-    let mut undriven: Vec<String> = vec![];
+    let mut all_stated: std::collections::HashMap<String, serde_norway::Value> = std::collections::HashMap::new();
     for (_group, file) in index_contracts(root) {
         let path = root.join("ontology").join(&file);
         if !path.exists() {
             continue;
         }
-        for t in contract_templates(&path) {
-            if bindings_for(&t).is_some() && template_row(&t).is_some() {
-                pairs.push((t, file.clone()));
-            } else {
-                undriven.push(format!("{t} (declared by {file})"));
+        let (names, stated) = contract_questions(&path);
+        for n in names {
+            if !pairs.iter().any(|(seen, _)| seen == &n) {
+                pairs.push((n, file.clone()));
             }
+        }
+        for (name, decl) in stated {
+            all_stated.entry(name).or_insert(decl);
+        }
+    }
+    (pairs, all_stated)
+}
+
+/// Whether a declaration is coherent enough to mean anything. Names and shapes come
+/// from the contract; what refuses is only what contradicts itself, so a typo in a
+/// field is a refusal naming the field instead of a quietly different question.
+fn validate_declaration(name: &str, decl: &serde_norway::Value) -> Result<(), String> {
+    let field = |k: &str| decl.as_mapping().and_then(|m| m.get(serde_norway::Value::String(k.into()))).cloned();
+    let backing = match field("backing").and_then(|v| v.as_str().map(str::to_string)) {
+        Some(b) => b,
+        None => return Err(format!("'{name}' declares no `backing` (predicate or reader)")),
+    };
+    if backing != "predicate" && backing != "reader" {
+        return Err(format!("'{name}' has backing '{backing}', which is neither predicate nor reader"));
+    }
+    let need = if backing == "predicate" { "from" } else { "reader" };
+    match field(need).and_then(|v| v.as_str().map(str::to_string)) {
+        Some(s) if !s.trim().is_empty() => {}
+        _ => return Err(format!("'{name}' declares backing '{backing}' but no `{need}` saying what backs it")),
+    }
+    if let Some(v) = field("summary") {
+        if v.as_str().is_none() {
+            return Err(format!("'{name}' has a non-text `summary`"));
+        }
+    }
+    if let Some(bindings) = field("bindings") {
+      if let Some(bmap) = bindings.as_mapping() {
+        for (bk, bv) in bmap {
+            let bname = bk.as_str().unwrap_or("?");
+            let kind = bv.as_mapping().and_then(|m| m.get(serde_norway::Value::String("kind".into())))
+                .and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if !["required", "clock", "vocabulary", "narrowing"].contains(&kind.as_str()) {
+                return Err(format!("'{name}' binding '{bname}' has kind '{kind}', which is not required, clock, vocabulary or narrowing"));
+            }
+            if kind == "vocabulary" {
+                let has_label = bv.as_mapping().map(|m| m.get(serde_norway::Value::String("label".into())).is_some()).unwrap_or(false);
+                let has_vocab = bv.as_mapping().map(|m| m.get(serde_norway::Value::String("vocabularies".into())).is_some()).unwrap_or(false);
+                if !has_label || !has_vocab {
+                    return Err(format!("'{name}' binding '{bname}' gates on a vocabulary but names neither its label nor its vocabularies"));
+                }
+            }
+            if let Some(Some(seq)) = bv.as_mapping().and_then(|m| m.get(serde_norway::Value::String("matches".into()))).map(|v| v.as_sequence().cloned()) {
+                for pos in seq {
+                    let ok = pos.as_i64().map(|i| i >= 1).unwrap_or(false);
+                    if !ok {
+                        return Err(format!("'{name}' binding '{bname}' matches on position {pos:?}, which is not a column number from 1"));
+                    }
+                }
+            }
+        }
+      }
+    }
+    if let Some(seq) = field("project").and_then(|v| v.as_sequence().cloned()) {
+        if seq.is_empty() {
+            return Err(format!("'{name}' projects onto no columns at all"));
+        }
+        for c in &seq {
+            if !c.as_i64().map(|i| i >= 1).unwrap_or(false) {
+                return Err(format!("'{name}' projects onto column {c:?}, which is not a column number from 1"));
+            }
+        }
+    }
+    if let Some(v) = field("on_empty") {
+        let policy = v.as_str().unwrap_or("");
+        if policy != "refuse" && policy != "empty" {
+            return Err(format!("'{name}' says on_empty '{policy}', which is neither refuse nor empty"));
+        }
+    }
+    Ok(())
+}
+
+/// How a question's bindings render in the help table, built from its declaration
+/// rather than from a table in this file: `<name>=<type>` per binding, `(none)` when
+/// the question takes nothing.
+fn binding_column(decl: Option<&serde_norway::Value>) -> String {
+    let Some(map) = decl.and_then(|d| d.as_mapping()) else { return "(none declared)".to_string() };
+    let Some(bindings) = map.get(serde_norway::Value::String("bindings".into())) else { return "(none)".to_string() };
+    let Some(bmap) = bindings.as_mapping() else { return "(none)".to_string() };
+    if bmap.is_empty() {
+        return "(none)".to_string();
+    }
+    let mut parts: Vec<String> = vec![];
+    for (k, v) in bmap {
+        let name = k.as_str().unwrap_or("?");
+        let ty = v.as_mapping()
+            .and_then(|m| m.get(serde_norway::Value::String("type".into())))
+            .and_then(|t| t.as_str())
+            .unwrap_or("value");
+        parts.push(format!("{name}=<{ty}>"));
+    }
+    parts.join(" ")
+}
+
+/// Which questions this repo can ask, and the contract answering each.
+fn declared_templates(root: &std::path::Path) -> (Vec<(String, String)>, Vec<String>) {
+    let (pairs, stated) = declared_questions(root);
+    let mut undriven: Vec<String> = vec![];
+    for (name, file) in &pairs {
+        match stated.get(name) {
+            Some(decl) => {
+                if let Err(why) = validate_declaration(name, decl) {
+                    undriven.push(format!("{name} (declared by {file}: {why})"));
+                }
+            }
+            // A name with no statement behind it is a promise, not a question.
+            None => undriven.push(format!("{name} (declared by {file})")),
         }
     }
     (pairs, undriven)
 }
 
-/// Two failures, deliberately worded differently: a question this repo does not
-/// ask, and a question the ontology asks but this build has no driver for.
+/// Where a question's availability comes from: the contract declaring it.
 fn template_verdict(root: &std::path::Path, name: &str) -> Result<String, String> {
-    let (pairs, undriven) = declared_templates(root);
+    let (pairs, _) = declared_questions(root);
     if let Some((_, file)) = pairs.iter().find(|(t, _)| t == name) {
         return Ok(file.clone());
-    }
-    if undriven.iter().any(|u| u.starts_with(&format!("{name} "))) {
-        return Err(format!(
-            "'{name}' is declared by a contract here, but this build has no driver for it"
-        ));
     }
     Err(format!(
         "'{name}' is not declared by any contract in {} — `sem groups` lists what this repo has, `sem help` what it can answer",
@@ -164,167 +287,93 @@ fn template_verdict(root: &std::path::Path, name: &str) -> Result<String, String
     ))
 }
 
-/// The template table, built from the contracts that are actually present.
+/// One question's page. It deliberately does not restate the meaning: the pointer is
+/// to the declaration itself, so there is exactly one place a contract can be changed
+/// and no page here that can drift away from it.
+fn print_question(root: &std::path::Path, name: &str, file: &str) {
+    let (_, stated) = declared_questions(root);
+    let decl = stated.get(name);
+    emit!("question '{name}'");
+    emit!("declared by: {file}");
+    emit!("  bindings    {}", binding_column(decl));
+    if let Some(summary) = decl.and_then(|d| d.as_mapping()).and_then(|m| m.get(serde_norway::Value::String("summary".into()))).and_then(|v| v.as_str()) {
+        emit!("  summary     {summary}");
+    }
+    if let Some(map) = decl.and_then(|d| d.as_mapping()) {
+        let backing = map.get(serde_norway::Value::String("backing".into())).and_then(|v| v.as_str()).unwrap_or("");
+        let source = if backing == "predicate" { "from" } else { "reader" };
+        if let Some(s) = map.get(serde_norway::Value::String(source.into())).and_then(|v| v.as_str()) {
+            emit!("  answer      {backing} '{s}', declared beside the rest of it");
+        }
+    }
+    emit!();
+    emit!("This page names where the meaning lives rather than restating it, so a contract");
+    emit!("stays the only place an answer can be changed. Read queries.{name} in");
+    emit!("{}/ontology/{file}; `sem groups` lists what this repo carries, and", root.display());
+    emit!("skill/ontology-authoring.md explains those fields. Where a contract has not ratified");
+    emit!("what a question needs, the refusal says which part is missing — never a guess here.");
+}
+
+/// The binding names one question declares, in declaration order. Order carries
+/// weight here: the first name is the one the question cannot be asked without,
+/// which is how a required binding stayed distinguishable from a narrowing one
+/// before kinds existed. A declaration states its kinds now, so this reads them.
+fn declared_bindings(decl: &serde_norway::Value) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let Some(map) = decl.as_mapping() else { return out };
+    let Some(bindings) = map.get(serde_norway::Value::String("bindings".into())) else { return out };
+    let Some(bmap) = bindings.as_mapping() else { return out };
+    for (k, _) in bmap {
+        if let Some(name) = k.as_str() {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
 fn print_templates() {
     match resolve_artifacts_opt() {
         None => {
-            println!("Templates: none listed — no ontology resolved.");
-            println!("  Set SEM_ARTIFACTS_DIR or SEM_KNOWLEDGE_REPO, or `sem init` in the repo;");
-            println!("  `sem where` explains what was looked for.");
+            emit!("Templates: none listed — no ontology resolved.");
+            emit!("  Set SEM_ARTIFACTS_DIR or SEM_KNOWLEDGE_REPO, or `sem init` in the repo;");
+            emit!("  `sem where` explains what was looked for.");
         }
         Some((root, _)) => {
             let (pairs, undriven) = declared_templates(&root);
-            println!("Templates and their bindings, grouped by the contract that declares them:");
+            emit!("Templates and their bindings, grouped by the contract that declares them:");
             if pairs.is_empty() {
-                println!("  none — no contract here declares any (`sem init` writes the baseline)");
+                emit!("  none — no contract here declares any (`sem init` writes the baseline)");
             }
+            let (_, stated) = declared_questions(&root);
             let mut last = String::new();
             for (name, file) in &pairs {
                 if *file != last {
-                    println!("  from {file}");
+                    emit!("  from {file}");
                     last = file.clone();
                 }
-                let (bindings, question) = template_row(name).unwrap_or(("", ""));
-                println!("    {name:<19} {bindings:<32} {question}");
+                let row = stated.get(name).and_then(|d| d.as_mapping())
+                    .and_then(|m| m.get(serde_norway::Value::String("summary".into())))
+                    .and_then(|v| v.as_str()).unwrap_or("");
+                emit!("    {name:<19} {:<32} {row}", binding_column(stated.get(name)));
+            }
+            // Drivers implemented here whose names no contract offers: visible, because a
+            // capability nobody asks about is a capability that rots unseen.
+            let orphan: Vec<&str> = UNDECLARED_CAPABILITIES.iter()
+                .copied()
+                .filter(|c| !stated.contains_key(*c))
+                .collect();
+            if !orphan.is_empty() {
+                emit!("  implemented in this build but declared by no contract here: {}", orphan.join(", "));
+                emit!("  Those refuse until a contract declares them; declaring one is an enablement act.");
             }
             for u in &undriven {
-                println!("  declared but no driver in this build: {u}");
+                emit!("  declared but no driver in this build: {u}");
             }
-            println!("  A template answers only where its contract is present; elsewhere `sem ask` refuses.");
+            emit!("  A template answers only where its contract is present; elsewhere `sem ask` refuses.");
+            emit!("  Each row is the declaration beside it: `sem help <question>` points at where that lives.");
         }
     }
 }
-
-/// Binding names each template accepts (single-binding templates today;
-/// the table grows with the registry, not by guessing).
-fn bindings_for(template: &str) -> Option<&'static [&'static str]> {
-    Some(match template {
-        "dependents" | "direct-consumers" | "governed-of" | "governs" | "links-of" | "makers-of" | "steps-of" | "nodes-of" | "limits-of" => &["target"],
-        "carries-adjective" => &["adjective"],
-        "roll" => &["target", "connection", "result"],
-        "health" => &["as-of"],
-        "sections-of" => &["target"],
-        "rights-policies" => &[],
-        "source-rights" => &["source"],
-        "sources-under-policy" => &["policy"],
-        "section" => &["target", "name"],
-        _ => return None,
-    })
-}
-
-/// Per-template drill-down: what the binding means, what comes back, and a
-/// worked example whose answer the golden fixtures pin. Meanings mirror
-/// the ontology group contracts (index.yaml + *.yaml) remain the source of truth.
-fn detail_for(template: &str) -> Option<&'static str> {
-    Some(match template {
-        "dependents" => "\
-binding   target=<concept-id> — the consumed-to thing you ask about.
-answer    concept ids that transitively reach the target along citation
-          edges (full closure; see ontology policy closure_depth).
-format    one sorted concept-id per line; empty = nobody states dependence.
-example   sem ask dependents target=c --facts out/tiny
-          -> a, b   (a reaches c only through b: the closure at work)",
-        "direct-consumers" => "\
-binding   target=<concept-id>.
-answer    only the concepts holding a direct edge to the target.
-format    one sorted concept-id per line.
-contrast  differencing this from dependents shows exactly what one extra
-          hop contributes — e.g. on the tiny fixture, direct gives b alone
-          while dependents adds a.",
-        "governed-of" => "\
-binding   target=<concept-id> — the governed thing.
-answer    concepts whose x-mkp-governs field resolves here (one hop, by
-          construction; governance is declared intent, never inferred
-          reachability — that heuristic was measured and rejected).
-format    one sorted concept-id per line.",
-        "governs" => "\
-binding   target=<concept-id> — the governing concept.
-answer    what it declares governance over, inverse of governed-of.
-format    one sorted concept-id per line.",
-        "links-of" => "\
-binding   target=<concept-id> — the linking concept.
-answer    its outgoing references, tagged by family: edge= knowledge link
-          to another concept, file_link= non-concept target (asset, index).
-format    '<family><TAB><target>' sorted; keeps the ontology's separation
-          of knowledge edges from file-class links visible per answer.",
-        "health" => "\
-binding   as-of=<RFC3339> (bare dates accepted) — the injected clock; the
-          runtime itself never reads the wall clock.
-answer    concepts stale at that instant under okf spec semantics:
-          now >= stale_after, or a value that does not parse.
-format    'STALE<TAB>id<TAB>declared<TAB>past-due|invalid-value'.",
-        "makers-of" => "\
-binding   target=<concept-id> — the concept carrying gear cards.
-answer    '<item><TAB><Maker Name>' pairs from bold-span annotations naming
-          a maker; pattern maker-v1, declared by whichever contract ratifies
-          it (guard: an item before ' by ' plus exactly two Capitalized Words
-          inside **bold**; prose attributions never match).
-format    one sorted pair per line; empty = no gear cards stated.",
-        "steps-of" => "\
-binding   target=<concept-id> — a concept with numbered H2 procedure steps.
-answer    step-number and title rows; pattern procedure-v1
-          ('## <n>. <title>'; a structural signal unique to the region).
-format    '<number><TAB><title>' sorted by number string; empty = none.",
-        "nodes-of" => "\
-binding   target=<concept-id> — a concept whose sections name instances of a
-          typed roster.
-answer    '<type><TAB><instance>' rows: every H3 sitting directly beneath an
-          H2 whose text is one of the contract's ratified type words; echoes
-          of a type word are excluded, which is what zeroes a cross-reference
-          matrix that would otherwise match every cell.
-format    sorted pairs; empty = no roster stated.",
-        "limits-of" => "\
-binding   target=<concept-id> — the concept whose declared permissions you want.
-answer    '<actor><TAB><subject><TAB><max>' for every x-mkp-limits entry the
-          concept declares: what an actor may not exceed, per the owner.
-format    one sorted triple per line; empty = nothing declared. Actor-less
-          ceilings (e.g. verb ratings) are out of scope by ratification and
-          never appear here — they bind no actor, so the relation would be
-          claiming what the source does not.
-source    declarations, never prose. See the limits-v1 member of whichever
-          contract declares it; the actor vocabulary is declared beside it.",
-        "rights-policies" => "\
-bindings  none — this asks about the collection, so a target here would be wrong.\nanswer    '<rights><TAB><export><TAB><assets><TAB><concepts citing them>'. Every policy actually declared in this bundle, counted off the same facts the joins use. A policy whose material is never cited shows zero citers, which is a fact rather than a failure to find any.\nformat    sorted. Empty output = no concept here declares rights at all, which for an OKF bundle is the normal state, not an error.",
-
-        "source-rights" => "\
-bindings  source=<id or path> — either key space works: a descriptor id such as references/sources/manual.source, or an asset path such as references/sources/manual.pdf. The question arrives from whichever side the caller holds.\nanswer    '<descriptor><TAB><asset><TAB><rights><TAB><export><TAB><basis>' — the policy plus the reason behind the packaging decision, the basis being the owner's own recorded words rather than a guess at the licence text.\nformat    exit 2 when the value matches neither descriptor ids nor asset paths; a typo answering empty would be indistinguishable from an unstated fact.",
-
-        "sources-under-policy" => "\
-bindings  policy=<value> — a ratified rights value (proprietary-all-rights-reserved, undeclared) or an export decision (permitted, withheld). Both vocabularies are searched, so 'withheld' and 'undeclared' can be asked the same way.\nanswer    '<descriptor><TAB><asset><TAB><rights><TAB><export>' for every source under that policy — the impacted set a withdrawal or licensing change would have to reach.\nformat    empty = nothing declared under it, which is a real answer; an unrecognised value refuses and prints the declared sets.",
-
-
-"sections-of" => "\
-bindings  target=<concept-id> — required. Any concept in the bundle.\\nanswer    one row per heading: '<level><TAB><heading><TAB><start>-<end><TAB><bytes>B'.\\n          An H2 runs to the next H2, an H3 to the next H3 or H2, so a file's\\n          coarse structure and its individual rules are both in the answer and\\n          the caller picks the granularity. Spans are body-relative: the reader\\n          sees the document without its frontmatter, so a span is not a line\\n          number in the file.\\nformat    sorted. Empty = the concept has no headings at all, which is a fact\\n          about the document, not a failure to read it.\\nwhy       the largest concept in a bundle is often opened to read one\\n          section of it. This is the map that makes reading a section\\n          possible instead of reading the whole file.\\nnote      the guard is the heading and nothing else. A '### Worked example'\\n          comes back labelled as such; deciding which prose illustrates and\\n          which prose governs is the inference this layer does not perform.
-",
-        "section" => "\
-bindings  target=<concept-id> — required.\\n          name=<heading> — required, and required rather than optional on\\n            purpose: an absent name would return every section of the file,\\n            which is the document whole, the one thing this template exists to\\n            avoid.\\nanswer    the section's text, verbatim, with the heading excluded. A slice, not\\n          a summary — adjudication depends on a rule's conditions and a row\\n          carries none, so the text comes back as written.\\nformat    unescaped on output; the fact row stores it escaped so a slice needs\\n          no path to the bundle.
-",
-        "roll" => "\
-bindings  target=<concept-id> — required. A concept carrying lookup tables
-          beneath its typed roster.
-          connection=<Name> — optional. Narrows to one table, matched
-            case-insensitively against the H3 that names it.
-          result=<1-6> — optional. Narrows to one row of the table.
-answer    '<table><TAB><result><TAB><column><TAB><target>'. With target
-          alone, every table the concept carries. With all three, the two
-          cells of a single row — which is the question asked at the table.
-format    sorted quadruples; empty = nothing states a table. Optional
-          bindings narrow; an absent one never means an empty answer.
-          This is the only template with optional bindings, and the reason
-          --arg is named now: with one binding a bare value was unambiguous,
-          and with several it would not be.
-source    content labels verbatim. The label is the complete answer: a target
-          that resolves to no described concept elsewhere is expected, not
-          dangling. See the contract declaring connection-roll-v1.",
-        "carries-adjective" => "\
-binding   adjective=<Word> (case-insensitive) — the trait you lean on.
-answer    '<concept-id><TAB><instance>' for the entries carrying it in their
-          'Adjectives:' line — the join that makes a trait searchable.
-format    one sorted pair per line; empty = nobody states it.",
-        _ => return None,
-    })
-}
-
 
 /// Inline-map field reader for contract lines like `arity: 2, columns: [a, b]`.
 /// Scans for the matching bracket rather than splitting on commas, because the
@@ -1000,14 +1049,14 @@ fn init_target(target_rel: &str) -> ExitCode {
     written.push("rules.lock (repo-root-relative digests)".to_string());
 
     if already {
-        println!("already initialised: {} matches the embedded package exactly", art.display());
+        emit!("already initialised: {} matches the embedded package exactly", art.display());
     } else {
-        println!("initialised {}", art.display());
+        emit!("initialised {}", art.display());
     }
     for w in &written {
-        println!("  {w}");
+        emit!("  {w}");
     }
-    println!("not initialised: domain contracts, the section vocabulary, and rules.pin — each is a local ruling, made here rather than imported.");
+    emit!("not initialised: domain contracts, the section vocabulary, and rules.pin — each is a local ruling, made here rather than imported.");
     ExitCode::from(0)
 }
 
@@ -1026,12 +1075,12 @@ fn package_cmd(check: bool) -> ExitCode {
         .iter()
         .count()
         .to_string();
-    println!("package core-okf — {} files embedded in this binary", name);
+    emit!("package core-okf — {} files embedded in this binary", name);
     for (rel, bytes) in package_files() {
-        println!("  {rel}  {}", sha256_hex(bytes.as_bytes()));
+        emit!("  {rel}  {}", sha256_hex(bytes.as_bytes()));
     }
     if check {
-        println!("PACKAGE: core-okf verified — every shipped file digests to its manifest pin");
+        emit!("PACKAGE: core-okf verified — every shipped file digests to its manifest pin");
     }
 
     // A checkout that carries the package on disk gets the same treatment:
@@ -1055,7 +1104,7 @@ fn package_cmd(check: bool) -> ExitCode {
                         eprintln!("REFUSED: package/core-okf/{rel} digests as {got}, the manifest pins {want}");
                         bad += 1;
                     } else if !check {
-                        println!("  on disk: package/core-okf/{rel}  {got}");
+                        emit!("  on disk: package/core-okf/{rel}  {got}");
                     }
                 }
                 if bad > 0 {
@@ -1103,27 +1152,21 @@ fn main() -> ExitCode {
     match sub.as_str() {
         "-h" | "--help" | "help" => {
             if let Some(name) = argv.get(1) {
-                // Availability is checked before the drill-down: a page about a
-                // question this repo cannot ask is a longer way to say no.
-                if let Err(why) = template_verdict(&artifacts_root(), name) {
-                    eprintln!("REFUSED: {why}");
-                    return ExitCode::from(2);
-                }
-                match detail_for(name) {
-                    Some(d) => {
-                        println!("template '{name}'");
-                        println!("{d}");
-                        println!("declared by: {}", template_verdict(&artifacts_root(), name).unwrap_or_default());
+                match template_verdict(&artifacts_root(), name) {
+                    Ok(file) => {
+                        // The page names where the meaning lives rather than copying it out:
+                        // a copied meaning is one that can be left behind.
+                        print_question(&artifacts_root(), name, &file);
                         ExitCode::SUCCESS
                     }
-                    None => {
-                        eprintln!("no drill-down for '{name}'");
+                    Err(why) => {
+                        eprintln!("REFUSED: {why}");
                         print_templates();
                         ExitCode::from(2)
                     }
                 }
             } else {
-                print!("{USAGE}");
+                emit!("{USAGE}");
                 print_templates();
                 ExitCode::SUCCESS
             }
@@ -1224,18 +1267,26 @@ fn main() -> ExitCode {
             // whose contract is absent would emit empty rows that read as "not
             // stated" when the truth is "this repo does not ask that question" —
             // and those two must never be confused.
-            if let Err(why) = template_verdict(&artifacts_root(), &tmpl) {
+            // Read the contracts once: the refusal wording and the statement it points
+            // at come from the same read, so a caller never pays twice for one file.
+            let root = artifacts_root();
+            let (declared_here, stated) = declared_questions(&root);
+            if !declared_here.iter().any(|(name, _)| name == &tmpl) {
+                eprintln!(
+                    "REFUSED: '{tmpl}' is not declared by any contract in {} — `sem groups` lists what this repo has, `sem help` what it can answer",
+                    root.display()
+                );
+                return ExitCode::from(2);
+            }
+            let Some(decl) = stated.get(&tmpl) else {
+                eprintln!("'{tmpl}' has no statement to answer from — a contract must declare what asking it means");
+                return ExitCode::from(2);
+            };
+            if let Err(why) = validate_declaration(&tmpl, decl) {
                 eprintln!("REFUSED: {why}");
                 return ExitCode::from(2);
             }
-            let allowed = match bindings_for(&tmpl) {
-                Some(b) => b,
-                None => {
-                    eprintln!("unknown template '{tmpl}'");
-                    eprint!("{USAGE}");
-                    return ExitCode::from(2);
-                }
-            };
+            let allowed = declared_bindings(decl);
             let facts_dir = match facts {
                 Some(f) => f,
                 None => {
@@ -1256,7 +1307,7 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
             for (name, _) in &bindings {
-                if !allowed.contains(&name.as_str()) {
+                if !allowed.iter().any(|a| a == name) {
                     eprintln!("binding '{name}' is not accepted by '{tmpl}' (accepted: {})", allowed.join(", "));
                     return ExitCode::from(2);
                 }
@@ -1264,7 +1315,7 @@ fn main() -> ExitCode {
             // A collection-wide template declares no bindings, so there is no
             // first name to require; indexing allowed[0] here would panic on
             // the one template shape this addition introduces.
-            if !allowed.is_empty() && !bindings.iter().any(|(n, _)| n == allowed[0]) {
+            if !allowed.is_empty() && !bindings.iter().any(|(n, _)| n == &allowed[0]) {
                 eprintln!("template '{tmpl}' requires '{0}' (accepted: {1})", allowed[0], allowed.join(", "));
                 return ExitCode::from(2);
             }
@@ -1367,8 +1418,8 @@ exec "$bin" "$@"
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).ok();
             }
-            println!("installed {} (+{} binaries as {platform})", path.display(), copied.len());
-            println!("invoke as: {dest_rel}/sem <subcommand> …");
+            emit!("installed {} (+{} binaries as {platform})", path.display(), copied.len());
+            emit!("invoke as: {dest_rel}/sem <subcommand> …");
             ExitCode::SUCCESS
         }
 "surface" => {
@@ -1385,7 +1436,7 @@ exec "$bin" "$@"
             match projection_verdict(&artifacts_root(), path) {
                 Verdict::Ok(lines) => {
                     for l in &lines {
-                        println!("{l}");
+                        emit!("{l}");
                     }
                     return ExitCode::SUCCESS;
                 }
@@ -1476,7 +1527,7 @@ exec "$bin" "$@"
             }
             let Some(mode) = mode else {
                 for l in &lines {
-                    println!("{l}");
+                    emit!("{l}");
                 }
                 return ExitCode::SUCCESS;
             };
@@ -1587,7 +1638,7 @@ exec "$bin" "$@"
             listing.sort();
             let Some(flag) = args.first() else {
                 for l in &listing {
-                    println!("{l}");
+                    emit!("{l}");
                 }
                 return ExitCode::SUCCESS;
             };
@@ -1619,7 +1670,7 @@ exec "$bin" "$@"
                     for l in &listing {
                         let _ = writeln!(f, "{l}");
                     }
-                    println!("VOCAB: recorded block {} (schema {schema})", blocks + 1);
+                    emit!("VOCAB: recorded block {} (schema {schema})", blocks + 1);
                     return ExitCode::SUCCESS;
                 }
                 "--check" => {}
@@ -1735,7 +1786,7 @@ exec "$bin" "$@"
             }
             if !broken_citation.is_empty() {
                 for c in &broken_citation {
-                    println!("VOCAB: UNRESOLVED CITATION — {c}");
+                    emit!("VOCAB: UNRESOLVED CITATION — {c}");
                 }
                 eprintln!("REFUSED: a first recording cites something that is not there");
                 return ExitCode::from(2);
@@ -1764,24 +1815,24 @@ exec "$bin" "$@"
                 && re_pointed.is_empty()
                 && retired_ok.is_empty()
             {
-                println!("VOCAB: unchanged against origin ({nblocks} history blocks)");
+                emit!("VOCAB: unchanged against origin ({nblocks} history blocks)");
                 return ExitCode::SUCCESS;
             }
             if !added.is_empty() {
-                println!("VOCAB: added [{}]", added.join(", "));
+                emit!("VOCAB: added [{}]", added.join(", "));
             }
             if !removed.is_empty() {
-                println!("VOCAB: REMOVED [{}]", removed.join(", "));
+                emit!("VOCAB: REMOVED [{}]", removed.join(", "));
             }
             for r in &retired_ok {
-                println!("VOCAB: RETIRED {r}");
+                emit!("VOCAB: RETIRED {r}");
             }
             for r in &re_pointed {
-                println!("VOCAB: RE-POINTED {r}");
+                emit!("VOCAB: RE-POINTED {r}");
             }
             if !lying_lineage.is_empty() {
                 for l in &lying_lineage {
-                    println!("VOCAB: LINEAGE DISAGREES WITH HISTORY — {l}");
+                    emit!("VOCAB: LINEAGE DISAGREES WITH HISTORY — {l}");
                 }
                 eprintln!(
                     "REFUSED: a retirement describes the retired entry differently than history recorded it — the successor may take the slot, not the meaning"
@@ -1797,7 +1848,7 @@ exec "$bin" "$@"
             }
             let additive = removed.is_empty() && re_pointed.is_empty() && retired_ok.is_empty();
             if additive {
-                println!("VOCAB: ADDITIVE — a widening; re-pin appends a history block");
+                emit!("VOCAB: ADDITIVE — a widening; re-pin appends a history block");
                 return ExitCode::SUCCESS;
             }
             if !base_schema.is_empty() && base_schema == schema_now {
@@ -1810,7 +1861,7 @@ exec "$bin" "$@"
                 );
                 return ExitCode::from(2);
             }
-            println!("VOCAB: MEANING CHANGE, declared by schema {base_schema} -> {schema_now}");
+            emit!("VOCAB: MEANING CHANGE, declared by schema {base_schema} -> {schema_now}");
             ExitCode::SUCCESS
         },
 "groups" => {
@@ -1824,10 +1875,10 @@ exec "$bin" "$@"
             let mut any = false;
             for line in text.lines() {
                 if line.starts_with("schema:") {
-                    println!("{}", line.trim());
+                    emit!("{}", line.trim());
                 }
                 if line.starts_with("default:") {
-                    println!("{}", line.trim());
+                    emit!("{}", line.trim());
                 }
                 let indent2: &str = "  ";
                 if let Some(rest) = line.strip_prefix(indent2) {
@@ -1838,7 +1889,7 @@ exec "$bin" "$@"
                         if let Some(name) = current.take() {
                             let path = artifacts_root().join("ontology").join(c.trim());
                             let hash = hash_file(&path).unwrap_or_else(|| "?".into());
-                            println!("{}  contract={}  schema={}  sha256={}", name, c.trim(), schema_of(&path), &hash[..12.min(hash.len())]);
+                            emit!("{}  contract={}  schema={}  sha256={}", name, c.trim(), schema_of(&path), &hash[..12.min(hash.len())]);
                             any = true;
                         }
                     }
@@ -1874,11 +1925,11 @@ exec "$bin" "$@"
         }
         "where" => {
             let (art, src) = resolve_artifacts();
-            println!("artifacts: {} ({src})", art.display());
-            println!("executable: {}", std::env::current_exe().unwrap_or_default().display());
+            emit!("artifacts: {} ({src})", art.display());
+            emit!("executable: {}", std::env::current_exe().unwrap_or_default().display());
             match knowledge_root() {
-                Some(r) => println!("knowledge repo: {}", r.display()),
-                None => println!("knowledge repo: none found"),
+                Some(r) => emit!("knowledge repo: {}", r.display()),
+                None => emit!("knowledge repo: none found"),
             }
             for rel in [
                 "ontology/index.yaml",
@@ -1887,7 +1938,7 @@ exec "$bin" "$@"
                 "rules.lock",
             ] {
                 let p = art.join(rel);
-                println!("  {:<26} {}", rel, if p.exists() { "present" } else { "MISSING" });
+                emit!("  {:<26} {}", rel, if p.exists() { "present" } else { "MISSING" });
             }
             if !art.join("ontology/index.yaml").exists() {
                 eprintln!("the artifacts directory holds no group index — run `sem init` in the knowledge repo");

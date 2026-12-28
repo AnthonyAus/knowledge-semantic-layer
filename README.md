@@ -83,17 +83,30 @@ empty answer.
 | `sem install [--dest DIR]` | Stage this binary and its siblings into a carrier directory. |
 | `sem where` | Print the resolved artifacts directory and what rule chose it. |
 
-### Templates come from the ontology, not from the build
+### Questions come from the ontology, not from the build
 
-`sem help` lists only the templates the contracts **in the repo you are
-pointing at** declare. Every contract carries a `templates:` list:
+`sem help` lists only the questions the contracts **in the repo you are pointing
+at** declare, and so does what asking one means. A contract states both together
+under `queries:`:
 
 ```yaml
 # package/core-okf/ontology/core-okf.yaml
-templates:
-  - dependents
-  - health
+queries:
+  dependents:
+    backing: predicate      # or reader, for a question that reads files itself
+    from: consumes          # the relation the answer comes from
+    summary: transitive consumers
+    bindings:
+      target: {kind: required, type: concept-id, matches: [2]}
+    project: [1]
 ```
+
+The binary reads that and nothing else about the question: no table of names,
+bindings or usage lines survives beside it, so a contract cannot be contradicted
+by a binary that happens to know more. `templates:` is still read for questions
+declared ahead of any statement about them; those are reported as having no
+driver rather than offered. Field by field, in
+[`skill/ontology-authoring.md`](skill/ontology-authoring.md).
 
 Add a contract to `ontology/index.yaml` and its templates appear; remove the
 contract and they disappear from `sem help` and start refusing in `sem ask`.
@@ -126,11 +139,14 @@ has not ratified one.
 ## What ships, and what doesn't
 
 The binary carries the **generic** ontology and rule program. It does not
-carry any domain *contract*: the relations, actor vocabularies and templates a
+carry any domain *contract*: the relations, actor vocabularies and questions a
 particular body of knowledge has ratified stay in that repo's
-`assets/knowledge-semantic/`. The binary knows how to *drive* a template; it
-does not decide which ones exist. That is the contract's call, made in the repo
-whose knowledge it is.
+`assets/knowledge-semantic/`. The binary evaluates what a declaration points at;
+it does not decide what may be asked, nor what asking it means. Those are the
+contract's calls, made in the repo whose knowledge it is. Where a capability is
+implemented here that no contract declares — a handful of domain-shaped drivers
+waiting on somewhere for their contract to live — `sem help` says so rather than
+letting it sit unclaimed.
 
 Readers are gated the same way templates are. A contract declares the content
 readers it ratifies:

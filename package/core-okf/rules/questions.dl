@@ -1,3 +1,16 @@
+% Where a question's meaning lives. Nothing here restates prose: the declaration in
+% ../ontology/core-okf.yaml says what asking costs and what comes back, and this file
+% says only how the rows are reached.
+%
+%   dependents          predicate consumes       closure below
+%   direct-consumers    relation edge            read straight off the facts
+%   governs             relation govern          one hop by construction
+%   governed-of         relation govern          the same rows, reversed
+%   links-of            predicate links_of       edges and file links, tagged
+%   health              reader stale-after-v1    compares dates against a caller's clock
+%   rights-policies     predicate policy_summary aggregates over citations and terms
+%   source-rights       predicate rights_trace   terms beside the descriptor naming them
+%   sources-under-policy predicate rights_trace  the same walk along a ratified policy
 % Semantic layer question programs — datafox dialect (shipped runtime).
 % Semantic contract shared with rules/oracle.nemo.rls; parity runs catch drift.
 % Source of truth for meanings: ../ontology/ontology.yaml.
@@ -11,3 +24,41 @@ dangling(Src, Dst) :- edge(Src, Dst), !conceptid(Dst).
 
 % cycle: a supersession 2-cycle.
 cycle(A, B) :- supersede(A, B), supersede(B, A).
+
+% links_of: knowledge edges and file links together, tagged by what carried them.
+% The tag travels with its row rather than arriving from a helper fact: a fact this
+% narrow was being read wider than it was written, pairing every edge with every
+% declared carrier. Carrying the tag through a relation keeps each answer to the rows
+% that actually carry it.
+carries(SRC, DST, "edge") :- edge(SRC, DST).
+carries(SRC, DST, "file_link") :- file_link(SRC, DST).
+
+links_of(SRC, TAG, DST) :- carries(SRC, DST, TAG).
+
+% policy_summary: what each rights decision covers, counted off the same facts.
+% Citations are de-duplicated per (rights, export) pair before counting, because one
+% concept citing one asset twice is one concept, not two.
+policy_concept(RIGHTS, EXPORT, CONCEPT) :- cite(CONCEPT, ASSET), source_rights(ASSET, RIGHTS, EXPORT, _).
+policy_assets(ASSET, RIGHTS, EXPORT) :- source_rights(ASSET, RIGHTS, EXPORT, _).
+% The count sits in the head, where the engine aggregates it, and the pair above it is
+% what it groups on. Citations arrive through a relation, so a concept citing one asset
+% twice is one concept here — distinctness is the relation's own, not a claim in prose.
+asset_total(RIGHTS, EXPORT, count(ASSET)) :- policy_assets(ASSET, RIGHTS, EXPORT).
+cited_pair(RIGHTS, EXPORT) :- policy_concept(RIGHTS, EXPORT, CONCEPT).
+% Counting lives in its own predicate: a relation cannot be aggregated by one rule and
+% stated plainly by another, which is the engine's way of keeping meanings singular.
+citer_counted(RIGHTS, EXPORT, count(CONCEPT)) :- policy_concept(RIGHTS, EXPORT, CONCEPT).
+% A policy nothing cites still exists: zero is an answer about the bundle, not a gap,
+% so the absence is stated rather than quietly dropped from the join.
+uncited_policy(RIGHTS, EXPORT) :- policy_assets(ASSET, RIGHTS, EXPORT), !cited_pair(RIGHTS, EXPORT).
+policy_summary(RIGHTS, EXPORT, ASSETS, CITERS) :- asset_total(RIGHTS, EXPORT, ASSETS), citer_counted(RIGHTS, EXPORT, CITERS).
+policy_summary(RIGHTS, EXPORT, ASSETS, 0) :- asset_total(RIGHTS, EXPORT, ASSETS), uncited_policy(RIGHTS, EXPORT).
+
+% rights_trace: a source's terms beside the descriptor naming it, so an answer can
+% carry who holds it. A source no descriptor names shows '-', which is a statement
+% about the bundle rather than a missing column.
+named_descriptor(ASSET) :- source_descriptor(_, ASSET).
+traced(HOLDER, ASSET, RIGHTS, EXPORT, BASIS) :- source_descriptor(HOLDER, ASSET), source_rights(ASSET, RIGHTS, EXPORT, BASIS).
+untraced("-", ASSET, RIGHTS, EXPORT, BASIS) :- source_rights(ASSET, RIGHTS, EXPORT, BASIS), !named_descriptor(ASSET).
+rights_trace(HOLDER, ASSET, RIGHTS, EXPORT, BASIS) :- traced(HOLDER, ASSET, RIGHTS, EXPORT, BASIS).
+rights_trace(HOLDER, ASSET, RIGHTS, EXPORT, BASIS) :- untraced(HOLDER, ASSET, RIGHTS, EXPORT, BASIS).

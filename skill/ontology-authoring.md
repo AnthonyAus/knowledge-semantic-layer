@@ -14,7 +14,11 @@ without passing through checked-in, golden-pinned code.
 - **Grill** → for each surviving candidate, one at a time: state guard constants explicitly in code with their evidence comment; build trap examples that must not match; hunt counterexamples across the entire region; pin both sides in goldens; then audit real output (sample rows, count, prove the rule drops exactly what it should — the `leads-v1→v2` standard). A relation that cannot survive this dies in writing.
 - **Ratify** → survivors go to the owner as decisions, like governed-by option 2 was. Ratified relations get ontology entries in their group file; the bundle log records the approval. Tooling never promotes its own proposals.
 - **Group & version** → domain relations live in their own group contract (`ontology/<group>.yaml`), never mixed into `core-okf.yaml`. Every group carries a `schema:` version bumped on meaning change; `rules.lock` pins all group files so unreviewed edits trip the drift gate identically everywhere. Facts need no group tag — concept-id prefixes carry provenance — but queries bind to groups explicitly.
-- **Enable** → only ratified, grilled relations reach the surface: the contract's own `templates:` list (which is what makes `sem help` list it and `sem ask` accept it), the template's bindings and drill-down in the binary, golden invocations, and the group index. Counterparts ship together or not at all; partial enablement is a bug report waiting to happen.
+- **Enable** → only ratified, grilled relations reach the surface: the contract's own declaration under
+  `queries:` (which is what makes `sem help` list it and `sem ask` accept it), its bindings, the relation it rides on,
+  golden invocations, and the group index. Counterparts ship together or not at all; partial enablement is a bug
+  report waiting to happen. A name listed with nothing declared behind it is reported as having no driver, so a
+  promise nobody can keep is visible rather than silent.
 
 ## Guardrails
 
@@ -26,3 +30,37 @@ without passing through checked-in, golden-pinned code.
 ## Done means
 
 An authoring session ends only when: proposals carry citations, grills carry receipts (traps, counters, audits), ratified relations appear in their group with schema bumps, locks verify after review, and the next candidate — or an explicit "region exhausted" — is named.
+
+## Declaring a question
+
+One contract, one place. Availability and meaning are declared together under `queries:`, so
+there is no second copy of a question anywhere in a binary for it to drift away from.
+
+```yaml
+queries:
+  dependents:
+    backing: predicate            # predicate | reader
+    from: consumes                # the relation the answer comes from (predicate only)
+    reader: stale-after-v1        # the named TSV reader (reader only)
+    summary: transitive consumers  # one line, shown beside the question in `sem help`
+    bindings:                     # absent, or {}, when the question takes nothing
+      target:
+        kind: required            # required | clock | vocabulary | narrowing
+        type: concept-id          # what the caller types in; never substituted into text
+        matches: [2]              # columns of the answer's relation this value compares against
+    project: [1]                  # argument positions rendered, in order; default is every column
+    format: "{1}\t{2} asset(s)"  # rendering when the columns need words around them
+    on_empty: refuse              # refuse | empty — what an answer with no rows means
+    empty_message: "..."          # the refusal wording, when on_empty is refuse
+    help: |-                      # prose for whoever reads the file; pages point here, they do not copy it
+```
+
+- `kind` is the contract between the declaration and the asking: `required` must be supplied,
+  `clock` is a timestamp compared inside the program rather than parsed by eye, `vocabulary`
+  refuses anything its declared vocabularies do not carry (`label` plus `vocabularies` say
+  which), and `narrowing` refines an answer without choosing it.
+- Bindings arrive as typed constants. Nothing is ever spliced into query text, so a value
+  containing a tab or a quote is matched as one opaque string instead of splitting the question.
+- A declaration whose shape contradicts itself refuses by name — unknown binding kind,
+  `matches` naming something that is not a column, projection onto nothing. Silence about a
+  malformed declaration would be the same failure mode as silence about missing facts.

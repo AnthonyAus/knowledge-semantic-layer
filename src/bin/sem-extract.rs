@@ -29,6 +29,7 @@ use std::{fs, path::Path};
 
 
 /// Where this executable sits, so a build tree can find its own tool root.
+
 fn exe_dir() -> std::path::PathBuf {
     std::env::current_exe()
         .ok()

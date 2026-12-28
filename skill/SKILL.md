@@ -71,12 +71,12 @@ the quietest way to answer the wrong question.
   as templates. Five verbs (Discover → Grill → Ratify → Group & version →
   Enable) live entirely in that file.
 
-## Templates
+## Questions
 
-**Run `sem help` and use what it lists.** Templates are declared by the
-ontology contracts in the repo you are pointing at, and the table is built from
-those contracts at run time — the binary decides how to drive a template, never
-which ones exist.
+**Run `sem help` and use what it lists.** Questions are declared by the ontology
+contracts in the repo you are pointing at, and both the list and what asking one
+means are read from those contracts at run time: the binary evaluates a
+declaration, and decides nothing about what may be asked or what it returns.
 
 Typically present from the shipped core-okf contract: `dependents`,
 `direct-consumers`, `links-of`, `governed-of` / `governs`, `health`,
