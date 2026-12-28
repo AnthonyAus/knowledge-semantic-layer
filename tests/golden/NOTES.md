@@ -156,3 +156,13 @@ answers `concepts/api` and nothing else, while the derived closure keeps the sel
 entails, because a cycle in the knowledge is a fact about the knowledge. One-hop questions
 are untouched: they never needed the ruling, and suppressing there would hide a real
 self-declaration rather than an artefact of closure.
+
+## One record moved when licences were ratified
+
+`refuse-unknown-policy-value` lists the declared vocabulary in its refusal, so ratifying
+CC-BY-4.0, MIT and Apache-2.0 lengthened that list — the only record the owner-directed
+ratification touched. What matters is that the case still refuses: `witheld`, a
+misspelling of `withheld`, is refused exactly as before, because widening what is
+recognised must never widen what is accepted by accident. A golden that moves when a
+contract changes is the records doing their job; a golden that moves when nothing was
+declared would be the tools drifting.

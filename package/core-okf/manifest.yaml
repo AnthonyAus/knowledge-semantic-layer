@@ -6,7 +6,7 @@ schema: 0
 name: core-okf
 description: "Generic OKF structure ontology plus the deductive rule program over its relations. Domain contracts are not part of this package; they belong to the repo that ratifies them."
 files:
-  ontology/core-okf.yaml: 3b119a2ace42b5d03567bf0537f855190a57e5c4412c609c03ce44c3349786f0
+  ontology/core-okf.yaml: a03d1b539db92974bfb68488c1cac6c085d9d4e3fe73bc3878dfe84f96977fc2
   rules/questions.dl: ca82cdc91079b3e66b7647593b4bec16ebed2e2cf4ce6e0de3f96f85406f69cf
 # No mounts. A consumer does not link into this package; it runs `sem init`,
 # which writes the files embedded in the binary into the consumer's own tree and
@@ -24,4 +24,5 @@ history:
     note: "core-okf declares the content readers it ratifies (`patterns:`), and the pattern readers read that declaration instead of running unconditionally."
   - at: 2026-12-28
     note: "Questions moved out of the binary into this contract. `queries:` now declares availability, bindings with kinds, the relation each answer rides on, its projection and render shape, and what an empty answer means; the binary reads them instead of carrying tables of its own. Drift was the risk being closed: a question whose meaning lived only in code could be answered somewhere the contract did not offer it. Answers are unchanged — the recorded goldens reproduce byte for byte."
-
+  - at: 2026-12-28
+    note: "Ratified the licence identifiers a consumer already declares: CC-BY-4.0, MIT and Apache-2.0 join proprietary-all-rights-reserved and undeclared. Owner-directed. They were being refused as unratified rather than mapped onto the coarse pair, because mapping one licence onto 'proprietary' would have made an openly licensed source read as locked down — the refusal was right and the answer was here."

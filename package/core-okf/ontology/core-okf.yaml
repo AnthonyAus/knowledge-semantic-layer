@@ -1,7 +1,7 @@
 # Semantic layer ontology v0 — the reviewed contract both engines serve.
 # Tools do not parse this file yet; it is the human/agent-reviewable source
 # of truth that rules/questions.dl and the oracle rules must agree with.
-schema: 7
+schema: 8
 bundle: assets/knowledge
 # The shape this contract must project into: the union of sections its family
 # produces, not merely the ones it happens to carry today. The reader verifies
@@ -40,8 +40,8 @@ relations:
     emit: {kind: declaration, requires: x-mkp-rights, path_field: resource,
            columns: {asset_path: resource, rights: x-mkp-rights, export_decision: x-mkp-export,
                      basis: x-mkp-export-basis},
-           vocabulary: {x-mkp-rights: [proprietary-all-rights-reserved, undeclared],
-                        x-mkp-export: [permitted, withheld]}}, note: "x-mkp-rights and x-mkp-export read off the single descriptor naming that asset. Fail closed: an absent decision means withheld, never shareable. Values in use: proprietary-all-rights-reserved | undeclared for rights; permitted | withheld for export. Carries the same loading gap as source_descriptor."}
+           vocabulary: {x-mkp-rights: [proprietary-all-rights-reserved, undeclared, CC-BY-4.0, MIT, Apache-2.0],
+                        x-mkp-export: [permitted, withheld]}}, note: "x-mkp-rights and x-mkp-export read off the single descriptor naming that asset. Fail closed: an absent decision means withheld, never shareable. Values in use: proprietary-all-rights-reserved | undeclared | CC-BY-4.0 | MIT | Apache-2.0 for rights; permitted | withheld for export. Carries the same loading gap as source_descriptor."}
   cite:         {arity: 2, columns: [src, dst],
     emit: {kind: provenance, columns: {src: concept-id, dst: source-resource}},
     note: "one row per sources[] entry the concept declares: the citation edge that carries derivation from a concept to its material. An in-bundle resource becomes a bundle-root-relative path so it joins to source_descriptor.asset_path; an external URL or scope descriptor stays verbatim, because dropping it would lose provenance rather than tidy it. Distinct from edge (concept-to-concept) and file_link (markdown links), which carry no provenance."}
