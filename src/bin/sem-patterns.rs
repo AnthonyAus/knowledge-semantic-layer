@@ -391,9 +391,23 @@ fn type_vocabulary(root: &Path) -> Vec<String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let bundle_dir = Path::new(args.first().expect("usage: sem-patterns <bundle-dir> <out-dir>"));
-    let out = Path::new(args.get(1).expect("usage: sem-patterns <bundle-dir> <out-dir>"));
-    fs::create_dir_all(out).expect("create out dir failed");
+    // Missing arguments are a caller's mistake, not an impossible world: say what was
+    // wanted and leave with the code every other refusal uses. A traceback would make
+    // a scripting error look like a crash worth reporting.
+    if args.is_empty() {
+        eprintln!("REFUSED: usage: sem-patterns <bundle-dir> [out-dir] — no bundle named");
+        std::process::exit(2);
+    }
+    if args.len() < 2 {
+        eprintln!("REFUSED: usage: sem-patterns <bundle-dir> [out-dir] — no output directory named");
+        std::process::exit(2);
+    }
+    let bundle_dir = Path::new(&args[0]);
+    let out = Path::new(&args[1]);
+    if let Err(e) = fs::create_dir_all(out) {
+        eprintln!("REFUSED: cannot create '{}': {e}", out.display());
+        std::process::exit(2);
+    }
     if !bundle_dir.is_dir() {
         eprintln!("REFUSED: '{}' is not a bundle directory — nothing to read", bundle_dir.display());
         std::process::exit(2);

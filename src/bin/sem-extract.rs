@@ -373,7 +373,15 @@ fn main() {
         eprintln!("REFUSED: '{}' is not a bundle directory — nothing to extract", args[1]);
         std::process::exit(2);
     }
-    let bundle = Bundle::load(&args[1]).expect("failed to load bundle");
+    // A directory that exists but is not a readable bundle is still a caller-visible
+    // fact: naming it beats unwinding out of the parser with a message about Option.
+    let bundle = match Bundle::load(&std::path::PathBuf::from(&args[1])) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("REFUSED: '{}' cannot be read as an OKF bundle: {e}", args[1]);
+            std::process::exit(2);
+        }
+    };
     // Which frontmatter key carries declarations, which actors are ratified,
     // and which relations are produced at all: contract data pinned in
     // rules.lock, so an unreviewed edit there shows before any row moves.
@@ -405,7 +413,10 @@ fn main() {
         .canonicalize()
         .unwrap_or_else(|_| std::path::PathBuf::from(&args[1]));
     let out = Path::new(&args[2]);
-    fs::create_dir_all(out).expect("cannot create out dir");
+    if let Err(e) = fs::create_dir_all(out) {
+        eprintln!("REFUSED: cannot create '{}': {e}", out.display());
+        std::process::exit(2);
+    }
 
     let mut concept = BTreeSet::new();
     let mut conceptid = BTreeSet::new();

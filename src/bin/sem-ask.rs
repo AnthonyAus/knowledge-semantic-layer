@@ -650,7 +650,13 @@ fn main() {
         i += 1;
     }
     let usage = "usage: sem-ask <facts-dir> [rules.dl] [--q TEMPLATE] [--arg NAME=VALUE]…";
-    let dir = Path::new(pos.first().expect(usage));
+    // No facts directory named is a mistake by the caller, and every other refusal in
+    // this tool leaves the same way: stderr, exit 2, nothing on stdout.
+    let Some(first) = pos.first() else {
+        eprintln!("REFUSED: {usage}");
+        std::process::exit(2);
+    };
+    let dir = Path::new(first);
     if !dir.is_dir() {
         eprintln!("facts directory '{}' not found — extract or install paths first", dir.display());
         std::process::exit(2);

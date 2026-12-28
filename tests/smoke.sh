@@ -261,6 +261,18 @@ else
     ok "a link to something outside any bundle needs no warning"
 fi
 
+# ---------------------------------------------- a caller's mistake, named not raised
+# Bad arguments are the caller's doing and every other refusal leaves the same way:
+# stderr, exit 2, nothing on stdout, and no traceback anyone has to triage.
+for tool in sem-ask sem-extract sem-patterns; do
+    out=$("$BIN/$tool" 2>"$TMP/$tool.err"); rc=$?
+    if [ $rc -eq 2 ] && [ -z "$out" ] && grep -qi "usage\|REFUSED" "$TMP/$tool.err" && ! grep -qi panicked "$TMP/$tool.err"; then
+        ok "$tool refuses bad arguments without panicking"
+    else
+        bad "$tool answered bad arguments with rc=$rc"
+    fi
+done
+
 # ------------------------------------------------------- the docs are executable
 # The quickstart in README.md is a sequence of real commands, so run it as written
 # against the shipped example rather than trusting that it still describes reality.
